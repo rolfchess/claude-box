@@ -5,7 +5,7 @@ Run Claude Code inside a Docker container with permission prompts turned off
 directory. Each mounted directory gets its own state, and each repository gets
 its own memory, shared by all of its worktrees.
 
-The image has `git`, `glab`, Maven 3.9 + JDK 21, Go 1.27 + `gcc`, Node.js 22 +
+The image has `git`, `glab`, Maven 3.10 + Java 25, Go 1.27 + `gcc`, Node.js 26 +
 Claude Code, [`sigmap`](https://sigmap.io/), and the Docker CLI. cgo is on, so
 `go test -race` works. The Docker CLI connects to the host daemon, so
 Testcontainers works.
@@ -181,6 +181,18 @@ If you start Claude yourself from `--shell`, pass the same flag:
 ```bash
 claude --mcp-config /etc/claude-box/mcp.json --dangerously-skip-permissions
 ```
+
+The box also gets the Model Context Protocol servers you added on the host with
+`claude mcp add`.
+Claude stores those in the host `~/.claude.json`, which the box does not mount,
+so on every start the script copies the user-scope servers, and the host's
+project-scope servers for the mounted directory, into
+`~/.claude-box/projects/<dir>-<hash>/claude/host-mcp.json`. Claude loads that
+file as a second `--mcp-config`. The file can contain tokens from the server
+config, so only you can read it. A stdio server runs its command inside the
+Linux container, which means a server whose command is a macOS path, such as
+`/opt/homebrew/bin/npx`, fails to start in the box. Remote servers over HTTP
+work as they do on the host. `--no-share` skips the copy.
 
 To add more MCP servers to every box, add them to `/etc/claude-box/mcp.json` in
 the `Dockerfile` and run `claude-box --rebuild`. Do not use
@@ -447,7 +459,7 @@ model-backed check are in [`suggestions/README.md`](suggestions/README.md).
 | ---- | ------- |
 | `claude-box` | Start script: build, run, mounts, memory routing, guardrails |
 | `docker-compose.yml` | Service, volumes, Testcontainers env |
-| `Dockerfile` | Image: git, glab, Maven/JDK 21, Go, gcc, Node, Claude Code, sigmap |
+| `Dockerfile` | Image: git, glab, Maven, Java 25, Go, gcc, Node, Claude Code, sigmap |
 | `entrypoint.sh` | Fixes socket permissions, drops root → the `claude` user |
 | `git-lock-report` | Lists git processes that were killed, from the trace2 log |
 | `install-defaults.sh` | Installs `suggestions/` into your `~/.claude` |

@@ -64,7 +64,8 @@
 #                     name and in spoken notifications (handy when the dir is a
 #                     long/ugly worktree branch name).
 #   --workspace       Mount the project at /workspace instead of its host path.
-#   --no-share        Don't overlay any host ~/.claude config (clean slate).
+#   --no-share        Don't overlay any host ~/.claude config or copy the host
+#                     MCP servers (clean slate).
 #   --no-shared-auth  Don't share the login; keep credentials per-directory.
 #   --no-shared-memory
 #                     Don't share memory across a repository's worktrees; keep
@@ -432,6 +433,28 @@ fi
 [ -e "$CLAUDE_JSON" ] || printf '{}' > "$CLAUDE_JSON"
 SHARE_MOUNTS+=(-v "$CLAUDE_JSON:/home/claude/.claude.json")
 
+# The box does not see the host ~/.claude.json, so copy its user-scope MCP servers
+# and those of this directory into a file that Claude loads as a second config.
+HOST_MCP_FILE="$PROJECT_STATE/claude/host-mcp.json"
+HOST_MCP_COUNT=0
+rm -f "$HOST_MCP_FILE"
+if [ "$SHARE_CONFIG" = "1" ] && [ "$SHELL_MODE" = "0" ] && [ -f "$HOME/.claude.json" ]; then
+    if command -v jq >/dev/null 2>&1; then
+        HOST_MCP="$(jq -c --arg dir "$DIR" \
+            '{mcpServers: ((.mcpServers // {}) + (.projects[$dir].mcpServers // {}))}' \
+            "$HOME/.claude.json" 2>/dev/null || echo '{"mcpServers":{}}')"
+        HOST_MCP_COUNT="$(printf '%s' "$HOST_MCP" | jq '.mcpServers | length')"
+        if [ "$HOST_MCP_COUNT" -gt 0 ]; then
+            # The server config can contain tokens, so only the owner may read it.
+            (umask 077; printf '%s\n' "$HOST_MCP" > "$HOST_MCP_FILE")
+            CMD=(claude --mcp-config /etc/claude-box/mcp.json /home/claude/.claude/host-mcp.json
+                 --dangerously-skip-permissions)
+        fi
+    else
+        echo "claude-box: jq is not installed, so the host MCP servers are not copied" >&2
+    fi
+fi
+
 # Shared Claude login: bind one credentials file into every box so you log in
 # once and all worktrees/projects reuse the session, instead of re-authenticating
 # per directory. It nests on top of the per-project ~/.claude mount, shadowing any
@@ -686,6 +709,9 @@ fi
 echo ">> GitLab:   $GLAB_NOTE"
 if [ "$SHARE_SETTINGS" = "1" ] && [ -f "$HOME/.claude/settings.json" ]; then
     echo ">> Settings: host settings.json merged (project settings still win)"
+fi
+if [ "$HOST_MCP_COUNT" -gt 0 ]; then
+    echo ">> MCP:      $HOST_MCP_COUNT host server(s) from ~/.claude.json"
 fi
 if [ -n "$BLOCK_CMDS" ] || [ -n "$BLOCK_PATHS" ]; then
     echo ">> Blocked:  cmds=[$BLOCK_CMDS] paths=[$BLOCK_PATHS]"
