@@ -252,6 +252,13 @@ else
 fi
 GLAB_NOTE="per-directory login"
 RUN_ENV=()
+# Tell Claude in the box which OS the host runs, for commands meant for the host.
+if [ "$(uname -s)" = "Darwin" ]; then
+    HOST_OS="macOS $(sw_vers -productVersion 2>/dev/null) ($(uname -m))"
+else
+    HOST_OS="$(uname -s) $(uname -r) ($(uname -m))"
+fi
+RUN_ENV+=(-e "CLAUDE_BOX_HOST_OS=$HOST_OS")
 if [ "$SHARE_GLAB" = "1" ] && [ -d "$HOST_GLAB_DIR" ]; then
     # The box gets a copy of the host config, made again on every start, so a
     # change in the box does not reach the host. The copy has use_keyring set to

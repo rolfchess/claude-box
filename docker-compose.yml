@@ -12,6 +12,8 @@ services:
     working_dir: ${CLAUDE_BOX_WORKDIR:-/workspace}
     environment:
       TZ: ${TZ:-UTC}
+      # The host OS, for example "macOS 15.2 (arm64)", is set by the claude-box script
+      CLAUDE_BOX_HOST_OS: ${CLAUDE_BOX_HOST_OS:-unknown}
       # --- Testcontainers: reach sibling containers via the Docker host ---
       TESTCONTAINERS_HOST_OVERRIDE: host.docker.internal
       TESTCONTAINERS_RYUK_DISABLED: "false"
@@ -31,9 +33,12 @@ services:
       - "claude-box-m2:/home/claude/.m2"
       # Go module and build cache, shared across all projects
       - "claude-box-go:/home/claude/go"
+      # PlatformIO platforms, toolchains and packages are shared across all projects
+      - "claude-box-platformio:/home/claude/.platformio"
       # Host Docker daemon -> enables Testcontainers
       - "/var/run/docker.sock:/var/run/docker.sock"
 
 volumes:
   claude-box-m2:
   claude-box-go:
+  claude-box-platformio:

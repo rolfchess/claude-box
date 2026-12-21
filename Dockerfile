@@ -6,6 +6,7 @@ ARG GOSU_VERSION=1.20
 ARG USERNAME=claude
 ARG GO_VERSION=1.27.5
 ARG SIGMAP_VERSION=8.89.0
+ARG PLATFORMIO_VERSION=6.2.0
 ARG GO_SHA256_AMD64=174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91
 ARG GO_SHA256_ARM64=6646f0fca41f88090aef3ebbfc2b93a80b33c329f16f8a140302809eea0ebbdb
 
@@ -13,14 +14,14 @@ ENV DEBIAN_FRONTEND=noninteractive \
     LANG=C.UTF-8
 
 # ---------------------------------------------------------------------------
-# Base tooling: git, curl, jq, ripgrep, gcc, gosu, Node.js, Go, Docker CLI,
-# glab, sigmap, and Claude Code itself.
+# Base tooling: git, curl, jq, ripgrep, gcc, g++, gosu, Node.js, Go, Docker CLI,
+# glab, sigmap, PlatformIO, and Claude Code itself.
 # ---------------------------------------------------------------------------
 RUN set -eux; \
     apt-get update; \
     apt-get install -y --no-install-recommends \
         ca-certificates curl gnupg git jq less unzip ripgrep procps locales \
-        python3 python-is-python3 python3-pip python3-venv gcc libc6-dev; \
+        python3 python-is-python3 python3-pip python3-venv gcc g++ libc6-dev; \
     \
     ARCH="$(dpkg --print-architecture)"; \
     \
@@ -72,6 +73,13 @@ RUN set -eux; \
     npm install -g "sigmap@${SIGMAP_VERSION}"; \
     sigmap --version; \
     \
+    # --- PlatformIO Core, in its own virtualenv (Ubuntu forbids a system pip install) ---
+    python3 -m venv /opt/platformio; \
+    /opt/platformio/bin/pip install --no-cache-dir "platformio==${PLATFORMIO_VERSION}"; \
+    ln -s /opt/platformio/bin/pio /usr/local/bin/pio; \
+    ln -s /opt/platformio/bin/platformio /usr/local/bin/platformio; \
+    pio --version; \
+    \
     apt-get clean; \
     rm -rf /var/lib/apt/lists/*
 
@@ -84,6 +92,7 @@ RUN useradd --create-home --shell /bin/bash "${USERNAME}" \
                 /home/${USERNAME}/.config/glab-cli \
                 /home/${USERNAME}/.m2 \
                 /home/${USERNAME}/go \
+                /home/${USERNAME}/.platformio \
                 /workspace \
     && chown -R ${USERNAME}:${USERNAME} /home/${USERNAME} /workspace
 
@@ -123,6 +132,16 @@ ENV PATH=/usr/local/go/bin:/home/claude/go/bin:${PATH} \
     GOCACHE=/home/claude/go/cache \
     CGO_ENABLED=1 \
     CC=gcc
+
+# PlatformIO keeps its platforms, toolchains and packages in ~/.platformio
+# (mounted volume). The build folder (.pio) goes outside the mounted project,
+# so builds in the box and on the host do not overwrite each other.
+ENV PLATFORMIO_CORE_DIR=/home/claude/.platformio \
+    PLATFORMIO_WORKSPACE_DIR=/home/claude/pio-workspace
+
+# Instructions that Claude loads in every box, whatever the project or the
+# host CLAUDE.md. They describe the box and the host it runs on.
+COPY box-CLAUDE.md /etc/claude-code/CLAUDE.md
 
 # MCP servers for every box. The start script passes this file to Claude with
 # --mcp-config. `claude mcp add` at build time would not work: the box mounts

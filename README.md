@@ -6,9 +6,9 @@ directory. Each mounted directory gets its own state, and each repository gets
 its own memory, shared by all of its worktrees.
 
 The image has `git`, `glab`, Maven 3.10 + Java 25, Go 1.27 + `gcc`, Node.js 26 +
-Claude Code, [`sigmap`](https://sigmap.io/), and the Docker CLI. cgo is on, so
-`go test -race` works. The Docker CLI connects to the host daemon, so
-Testcontainers works.
+Claude Code, [`sigmap`](https://sigmap.io/), PlatformIO Core 6.2, and the Docker
+CLI. cgo is on, so `go test -race` works. The Docker CLI connects to the host
+daemon, so Testcontainers works.
 
 ## Requirements
 
@@ -220,8 +220,8 @@ State lives on the host under `~/.claude-box/`:
 
 The `<hash>` comes from the full path, so two directories with the same name do
 not collide, and re-mounting a directory always reuses its state. The Maven
-cache (`~/.m2`) and the Go cache (`~/go`) are Docker volumes shared by all
-projects.
+cache (`~/.m2`), the Go cache (`~/go`) and the PlatformIO cache
+(`~/.platformio`) are Docker volumes shared by all projects.
 
 Memory is the one thing that is not per directory. Claude keeps it in
 `~/.claude/projects/<working directory>/memory`, so the store follows the path
@@ -399,6 +399,34 @@ Mounting the Docker socket gives the container root-level control of your host's
 Docker. That is the deliberate trade-off for Testcontainers. Remove the
 `/var/run/docker.sock` volume from `docker-compose.yml` if you do not need it.
 
+## PlatformIO
+
+The box has PlatformIO Core (`pio`) and `g++`, so Claude can build firmware with
+`pio run`, run the tests of a `platform = native` environment with `pio test`,
+and run `pio check`. Platforms and toolchains are downloaded on first use into
+the `claude-box-platformio` volume, which all boxes share, so the next project
+does not download them again.
+
+The box cannot reach boards plugged into the Mac, because Docker Desktop on a Mac
+does not pass such devices into containers. Uploading firmware, the serial monitor and tests on a
+board therefore run on the host, and Claude gives you the command for them.
+
+The build folder is moved out of the project to `~/pio-workspace` in the box,
+with `PLATFORMIO_WORKSPACE_DIR`. Without that, the Linux build in the box and the
+macOS build on the host would share `.pio` in the project and overwrite each
+other. The folder is lost when the box stops, so the first build in a new box
+compiles everything again.
+
+## Host OS
+
+Claude runs on Linux in the box, but the commands it gives you, and the scripts
+it writes for you, run on the host. The start script therefore passes the host
+OS to the box in `CLAUDE_BOX_HOST_OS`, for example `macOS 15.2 (arm64)`, and the
+image puts `box-CLAUDE.md` at `/etc/claude-code/CLAUDE.md`. Claude loads that
+file in every box, also with `--no-share`, and it tells Claude what differs on
+the host: zsh, the macOS versions of `sed` and `find`, Homebrew, and the names of
+serial ports.
+
 ## Shared defaults: rules and hooks
 
 `suggestions/` holds a starting set of rules — how to write, and what a commit
@@ -459,7 +487,8 @@ model-backed check are in [`suggestions/README.md`](suggestions/README.md).
 | ---- | ------- |
 | `claude-box` | Start script: build, run, mounts, memory routing, guardrails |
 | `docker-compose.yml` | Service, volumes, Testcontainers env |
-| `Dockerfile` | Image: git, glab, Maven, Java 25, Go, gcc, Node, Claude Code, sigmap |
+| `Dockerfile` | Image: git, glab, Maven, Java 25, Go, gcc, Node, Claude Code, sigmap, PlatformIO |
+| `box-CLAUDE.md` | Instructions Claude loads in every box: the host OS and PlatformIO |
 | `entrypoint.sh` | Fixes socket permissions, drops root → the `claude` user |
 | `git-lock-report` | Lists git processes that were killed, from the trace2 log |
 | `install-defaults.sh` | Installs `suggestions/` into your `~/.claude` |
