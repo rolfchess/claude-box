@@ -427,6 +427,17 @@ file in every box, also with `--no-share`, and it tells Claude what differs on
 the host: zsh, the macOS versions of `sed` and `find`, Homebrew, and the names of
 serial ports.
 
+## Scrolling and copying text
+
+Claude's fullscreen renderer draws its own screen and takes over the mouse, so
+the terminal cannot scroll back through the output, and selecting text copies it
+straight away. The box turns that renderer off with
+`CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN=1` and `CLAUDE_CODE_DISABLE_MOUSE=1` in
+`docker-compose.yml`, which means output goes to the terminal's normal
+scrollback and you select and copy text with the host terminal as usual. The
+start script also sets `copyOnSelect` to `false` in the box's `claude.json`,
+because Claude reads that key only from `~/.claude.json`.
+
 ## Shared defaults: rules and hooks
 
 `suggestions/` holds a starting set of rules — how to write, and what a commit

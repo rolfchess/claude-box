@@ -14,6 +14,10 @@ services:
       TZ: ${TZ:-UTC}
       # The host OS, for example "macOS 15.2 (arm64)", is set by the claude-box script
       CLAUDE_BOX_HOST_OS: ${CLAUDE_BOX_HOST_OS:-unknown}
+      # Use the classic renderer: output goes to the normal scrollback, and the
+      # terminal, not Claude, handles the mouse, so text can be selected and copied.
+      CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN: "1"
+      CLAUDE_CODE_DISABLE_MOUSE: "1"
       # --- Testcontainers: reach sibling containers via the Docker host ---
       TESTCONTAINERS_HOST_OVERRIDE: host.docker.internal
       TESTCONTAINERS_RYUK_DISABLED: "false"

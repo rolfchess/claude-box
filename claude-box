@@ -438,6 +438,13 @@ else
     CLAUDE_JSON="${CLAUDE_BOX_CLAUDE_JSON:-$PROJECT_STATE/claude.json}"
 fi
 [ -e "$CLAUDE_JSON" ] || printf '{}' > "$CLAUDE_JSON"
+# Turn off copy on select. Claude reads this key only from ~/.claude.json. The
+# file is written in place, because a running box has it bind-mounted.
+if command -v jq >/dev/null 2>&1 \
+   && [ "$(jq '.copyOnSelect' "$CLAUDE_JSON" 2>/dev/null)" != "false" ]; then
+    CLAUDE_JSON_NEW="$(jq '.copyOnSelect = false' "$CLAUDE_JSON")" \
+        && printf '%s\n' "$CLAUDE_JSON_NEW" > "$CLAUDE_JSON"
+fi
 SHARE_MOUNTS+=(-v "$CLAUDE_JSON:/home/claude/.claude.json")
 
 # The box does not see the host ~/.claude.json, so copy its user-scope MCP servers
