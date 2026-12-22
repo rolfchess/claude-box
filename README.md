@@ -25,7 +25,7 @@ git clone git@github.com:rolfchess/claude-box.git ~/code/claude-box
 ```
 
 The script reads `docker-compose.yml` next to itself, so put the checkout on
-your `PATH` or make an alias. A symlink from somewhere else does not work.
+the `PATH` or make an alias. A symlink from somewhere else does not work.
 
 The rules and hooks in `suggestions/` are optional. Install them once on the
 host and every box gets them — see
@@ -43,10 +43,11 @@ claude-box ~/code/my-app         # mount a specific directory
 | `--shell` | Open a bash shell instead of Claude |
 | `--name NAME` | Name the box, for the container name and the spoken notifications |
 | `--workspace` | Mount the project at `/workspace` instead of its host path |
-| `--no-share` | Do not overlay any host `~/.claude` config (clean slate) |
+| `--no-share` | Do not overlay any host `~/.claude` config |
 | `--no-share-settings` | Do not merge the host `settings.json`, do not overlay `CLAUDE.md` |
 | `--no-shared-auth` | Keep the Claude login per directory |
 | `--no-notify` | Do not speak notifications |
+| `--ping` | Play a sound for a notification instead of speaking it |
 | `--allow-commit` | Allow `git commit` and run `git add` with no prompt; `git push` stays blocked |
 | `-r`, `--resume [ID]` | Resume a conversation, as `claude --resume` |
 | `-c`, `--continue` | Continue the last conversation, as `claude --continue` |
@@ -62,7 +63,8 @@ claude-box ~/code/my-app         # mount a specific directory
 | `CLAUDE_BOX_CONFIG_DIRS` | `dticket sonarcloud` | Directories under `~/.config` to mount |
 | `CLAUDE_BOX_CONTAINER_NAME` | from the directory name | Container name |
 | `CLAUDE_BOX_KEEP` | `0` | `1` leaves the container up on exit |
-| `CLAUDE_BOX_NOTIFY` | `1` | `""` turns off the spoken notifications |
+| `CLAUDE_BOX_NOTIFY` | `1` | `""` turns off the notifications, and `ping` plays a sound instead of speaking |
+| `CLAUDE_BOX_SOUND` | `/System/Library/Sounds/Ping.aiff` | The sound that `ping` plays |
 | `CLAUDE_BOX_SHARED_AUTH` | `1` | `0` keeps the login per directory |
 | `CLAUDE_BOX_CREDENTIALS` | `~/.claude-box/credentials.json` | The shared login file |
 | `CLAUDE_BOX_CLAUDE_JSON` | `~/.claude-box/claude.json` | The shared onboarding state |
@@ -70,17 +72,17 @@ claude-box ~/code/my-app         # mount a specific directory
 | `CLAUDE_BOX_NO_GIT_COMMONDIR` | `0` | `1` skips the worktree git mount |
 
 By default the project is mounted at its **real host path** inside the container
-(`~/code/my-app` → `/Users/you/code/my-app`) so Testcontainers file mounts line
-up — see [Testcontainers](#testcontainers). Claude starts in that directory.
+(`~/code/my-app` → `/Users/you/code/my-app`), so a file path that Testcontainers
+mounts is the same in the box and on the host. See [Testcontainers](#testcontainers). Claude starts in that directory.
 
 ### First-time setup inside the container
 
-- **Claude login:** Claude prints an OAuth URL. Open it in your browser,
-  approve, paste the code back. The login is shared across all boxes, so you do
-  this once — see [Shared login](#shared-login).
-- **GitLab:** nothing to do. The box uses your host login — see
+- **Claude login:** Claude prints an OAuth URL. Open it in a browser, approve,
+  and paste the code back. All boxes share the login, so this is needed only
+  once. See [Shared login](#shared-login).
+- **GitLab:** No setup is needed. The box uses the host login. See
   [GitLab login](#gitlab-login).
-- Your host `~/.gitconfig` is mounted read-only, so commits get the right author.
+- The host `~/.gitconfig` is mounted read-only, so commits get the right author.
   The image sets `safe.directory = *` in the system git config, so git does not
   refuse a mounted repository owned by another user.
 
@@ -92,16 +94,24 @@ stay readable with several boxes up. A `-2`, `-3`, … suffix is added if the na
 is taken. Every box also has a `claude-box=1` label, so `claude-box --list` (or
 `docker ps --filter label=claude-box`) finds them all, even a renamed one.
 
-The container is stopped and removed when the script exits, including when you
-close the terminal window. `docker compose run --rm` on its own leaves the box
+The container is stopped and removed when the script exits, including when the
+terminal window is closed. `docker compose run --rm` on its own leaves the box
 running in that case. Set `CLAUDE_BOX_KEEP=1` to leave it up.
 
 ### Spoken notifications
 
 On macOS the box speaks a line through `say` when Claude finishes a turn or needs
-your input, so you can leave it running. It says the `--name` value, or the
+input, so nobody has to watch the terminal. It says the `--name` value, or the
 directory name. The 60-second "waiting for your input" notification is left out:
 it is not actionable and it misfires while background agents are still running.
+
+With `--ping`, or `CLAUDE_BOX_NOTIFY=ping`, the box plays a sound through
+`afplay` instead of speaking, so a notification does not interrupt a call or
+music with a spoken sentence. The sound is the macOS "Ping" sound, and
+`CLAUDE_BOX_SOUND` names another file, for example
+`/System/Library/Sounds/Glass.aiff`. When that file does not exist, the start
+script says so and plays nothing. The sound does not say which box finished, so
+with several boxes up the spoken line is the clearer choice.
 
 ### Resume a conversation
 
@@ -123,7 +133,7 @@ deletes transcripts older than `cleanupPeriodDays` (30 days by default).
 The box stores the options of each Claude run in the directory, in
 `~/.claude-box/projects/<dir>-<hash>/last-args`. With no other options,
 `--resume` and `--continue` use them again, so `claude-box --continue` starts
-the box as the last run did. If you give other options too, the box uses those instead.
+the box as the last run did. Other options given on the command line replace them.
 `--rebuild` is not stored, and a `--shell` run does not change the file.
 Environment variables such as `CLAUDE_BOX_BLOCK` are not stored either.
 
@@ -172,24 +182,24 @@ sigmap                                 # index the project
 sigmap ask "explain the auth flow"     # rank the files that answer a question
 ```
 
-Claude also has the sigmap tools as an MCP server, with no setup. The image has
+Claude also has the sigmap tools as a Model Context Protocol (MCP) server, with
+no setup. The image has
 the server in `/etc/claude-box/mcp.json`, and the box starts Claude with
 `--mcp-config /etc/claude-box/mcp.json`. Run `/mcp` in Claude to see it.
 
-If you start Claude yourself from `--shell`, pass the same flag:
+To start Claude by hand from `--shell`, pass the same flag:
 
 ```bash
 claude --mcp-config /etc/claude-box/mcp.json --dangerously-skip-permissions
 ```
 
-The box also gets the Model Context Protocol servers you added on the host with
-`claude mcp add`.
-Claude stores those in the host `~/.claude.json`, which the box does not mount,
+The box also gets the MCP servers that were added on the host with
+`claude mcp add`. Claude stores those in the host `~/.claude.json`, which the box does not mount,
 so on every start the script copies the user-scope servers, and the host's
 project-scope servers for the mounted directory, into
 `~/.claude-box/projects/<dir>-<hash>/claude/host-mcp.json`. Claude loads that
 file as a second `--mcp-config`. The file can contain tokens from the server
-config, so only you can read it. A stdio server runs its command inside the
+config, so only its owner can read it. A stdio server runs its command inside the
 Linux container, which means a server whose command is a macOS path, such as
 `/opt/homebrew/bin/npx`, fails to start in the box. Remote servers over HTTP
 work as they do on the host. `--no-share` skips the copy.
@@ -224,14 +234,15 @@ cache (`~/.m2`), the Go cache (`~/go`) and the PlatformIO cache
 (`~/.platformio`) are Docker volumes shared by all projects.
 
 Memory is the one thing that is not per directory. Claude keeps it in
-`~/.claude/projects/<working directory>/memory`, so the store follows the path
+`~/.claude/projects/<working directory>/memory`, so the store depends on the path
 the project is mounted at: every worktree, and `--workspace`, would start with an
 empty one. `claude-box` binds one directory per repository onto that path
 instead, so every worktree of a project reads and writes the same memory. What
 Claude learns about the project is there on the next branch.
 
-That is the right scope for what memory holds. Your preferences, the project's
-goals and its constraints belong to the project, not to the branch you are on.
+This is the right scope, because memory holds the user's preferences, the
+project's goals and its constraints, which belong to the project and not to a
+branch.
 
 The repository is found with `git rev-parse --git-common-dir`, which gives the
 same answer from the main checkout and from every worktree. Outside a git
@@ -252,7 +263,7 @@ else `~/.config/glab-cli`. On macOS it uses `~/Library/Application Support/glab-
 when `~/.config/glab-cli` does not exist. The script finds the host directory the
 same way. On every start it copies `config.yml` and `aliases.yml` to
 `~/.claude-box/projects/<key>/glab-host` and mounts that at `~/.config/glab-cli`
-in the box, so `glab` in the box is logged in as you and needs no setup. A change
+in the box, so `glab` in the box is logged in as the host user and needs no setup. A change
 to the config in the box does not reach the host, and the next start replaces it.
 
 The copy has `use_keyring: "false"`. The container has no keyring, and with
@@ -268,17 +279,17 @@ glab auth status --show-token
 ```
 
 That runs in the project directory, so a project on a self-managed instance gets
-that instance's token and not the one for whatever host is the default. Set
-`GITLAB_TOKEN` yourself and that value is used instead, with no keyring lookup.
-`GITLAB_HOST` is passed through when you set it.
+that instance's token and not the one for whatever host is the default. When
+`GITLAB_TOKEN` is set, the script uses that value and does no keyring lookup.
+`GITLAB_HOST` is passed through when it is set.
 
 The token is passed with `docker run -e`, so it is in the host's process list
 while the `docker` command runs, and in `docker inspect` for the life of the
-container. Both are on your own machine, where the token is readable anyway.
+container. Both are on the user's own machine, where the token is readable anyway.
 
 `git` uses the same token. The box has no SSH key, so the image rewrites
 `git@gitlab.com:` remotes to HTTPS and gives git `GITLAB_TOKEN` as the password.
-This is in git's system config in the image. The remote URLs in your repository
+This is in git's system config in the image. The remote URLs in the repository
 do not change.
 
 | Flag / variable | Effect |
@@ -288,7 +299,7 @@ do not change.
 
 ## Host config sharing
 
-Your host `~/.claude` is **not** used as the container's home. That would break
+The host `~/.claude` is **not** used as the container's home. That would break
 Claude, which needs to *write* credentials, memory and runtime state, and it
 would undo the per-directory isolation. Instead the static parts are overlaid
 **read-only** on top of the per-project home:
@@ -298,15 +309,15 @@ would undo the per-directory isolation. Instead the static parts are overlaid
 | `skills/`, `commands/`, `agents/`, `rules/`, `scripts/`, `output-styles/`, `CLAUDE.md` | everything else |
 
 `projects/`, `todos/` and the rest stay **writable and per-project**; memory is
-writable and per-repository (see above).
-Use `--no-share` for a completely clean slate.
+writable and per-repository (see [State and memory](#state-and-memory)).
+`--no-share` overlays none of the host config.
 
-Your `settings.json` is not mounted. It is merged into the generated box
-settings so the guardrails survive. The merged file sits at the **user** level,
+The host `settings.json` is not mounted. It is merged into the generated box
+settings, so the box guardrails stay in force. The merged file sits at the **user** level,
 so a project's own `.claude/settings.json` and `.claude/settings.local.json`
 still win and keep their model, permissions and hooks. Hooks from every level
 all run, and permissions are a union where `deny` beats `allow`. So a hook or
-`deny` rule you set once on the host applies in every box, and the box
+`deny` rule set once on the host applies in every box, and the box
 guardrails are merged last so they always win. `--no-share-settings` skips the
 merge and the `CLAUDE.md` overlay.
 
@@ -325,7 +336,7 @@ bind-mounted into every box at `~/.claude/.credentials.json`, on top of the
 per-project home. The onboarding state (`~/.claude.json`) is shared the same way,
 so the theme and login prompts do not come back either.
 
-This survives a token refresh. Claude writes the file in place on login, and on
+The shared file keeps working after a token refresh. Claude writes the file in place on login, and on
 refresh its atomic rename fails with `EBUSY` against the bind-mount and falls
 back to an in-place copy, so the host file stays in sync.
 
@@ -333,22 +344,22 @@ back to an in-place copy, so the host file stays in sync.
 
 ### App config (`~/.config/...`)
 
-So tools find their config natively, `~/.config/dticket` and
+So that tools find their config at the usual path, `~/.config/dticket` and
 `~/.config/sonarcloud` are mounted (if they exist on the host) at the same path
 in the box, read-write. No flag is needed. Mount more with
 `CLAUDE_BOX_CONFIG_DIRS="dticket sonarcloud othertool"`. This is unaffected by
-`--no-share`, which only governs `~/.claude`. Add `:ro` to the line in
+`--no-share`, which applies only to `~/.claude`. Add `:ro` to the line in
 `claude-box` to make a mount read-only.
 
 ## Blocking specific commands
 
 The box runs with `--dangerously-skip-permissions`, but `deny` rules **and**
-`PreToolUse` hooks are still enforced in bypass mode. So you get no permission
-prompts while specific commands stay blocked. There are two lists, both written
+`PreToolUse` hooks are still enforced in bypass mode. So the box shows no
+permission prompts, and specific commands stay blocked. There are two lists, both written
 into the per-project Claude home and enforced by a `PreToolUse` hook
 (`hooks/block-cmds.sh`) that reads the real command and blocks it with `exit 2`,
-which catches compound commands and aliases. Deny rules are a visible second
-layer.
+which catches compound commands and aliases. The deny rules are a second check,
+visible in `settings.json`.
 
 ```bash
 # Commands: each entry is a list of words that must appear in order
@@ -367,10 +378,10 @@ CLAUDE_BOX_BLOCK_PATHS="" claude-box ~/code/app    # off
 The box rewrites its `settings.json` on each launch, so do not hand-edit it.
 Edit the two variables instead.
 
-> **Note:** `glab` and `git` reach the real remotes over the network with your
-> token. The sandbox contains the *filesystem*, not network actions. `git push`
-> is blocked by default. Add `glab api --method POST` style calls to
-> `CLAUDE_BOX_BLOCK` if you want those stopped too.
+> **Note:** `glab` and `git` reach the real remotes over the network with the
+> user's token. The box limits access to the *filesystem*, not network actions.
+> `git push` is blocked by default. To block calls such as
+> `glab api --method POST` too, add them to `CLAUDE_BOX_BLOCK`.
 
 ## Testcontainers
 
@@ -381,7 +392,7 @@ things matter.
 
 1. **Networking is already set up.** The compose file sets
    `TESTCONTAINERS_HOST_OVERRIDE=host.docker.internal` and adds a `host-gateway`
-   host entry, so Testcontainers reaches the ports your test containers expose.
+   host entry, so Testcontainers reaches the ports the test containers expose.
    `getMappedPort()` and `getHost()` work as usual.
 2. **File mounts work by default.** When a test bind-mounts a file
    (`MountableFile`, `withFileSystemBind`, `withClasspathResourceMapping`), the
@@ -392,12 +403,13 @@ things matter.
    copy through the Docker API. Mounts of files *outside* the project tree still
    have to exist on the host either way.
 3. **Ryuk** cleans up leftover containers over the mounted socket. Set
-   `TESTCONTAINERS_RYUK_DISABLED=true` in `docker-compose.yml` only if you hit
-   problems.
+   `TESTCONTAINERS_RYUK_DISABLED=true` in `docker-compose.yml` only when Ryuk
+   fails.
 
-Mounting the Docker socket gives the container root-level control of your host's
-Docker. That is the deliberate trade-off for Testcontainers. Remove the
-`/var/run/docker.sock` volume from `docker-compose.yml` if you do not need it.
+Mounting the Docker socket gives the container root-level control of the host's
+Docker. That is the deliberate trade-off for Testcontainers. When a project does
+not need Testcontainers, remove the `/var/run/docker.sock` volume from
+`docker-compose.yml`.
 
 ## PlatformIO
 
@@ -408,8 +420,9 @@ the `claude-box-platformio` volume, which all boxes share, so the next project
 does not download them again.
 
 The box cannot reach boards plugged into the Mac, because Docker Desktop on a Mac
-does not pass such devices into containers. Uploading firmware, the serial monitor and tests on a
-board therefore run on the host, and Claude gives you the command for them.
+does not pass such devices into containers. Uploading firmware, the serial
+monitor and tests on a board therefore run on the host, and Claude gives the
+command to run there.
 
 The build folder is moved out of the project to `~/pio-workspace` in the box,
 with `PLATFORMIO_WORKSPACE_DIR`. Without that, the Linux build in the box and the
@@ -419,8 +432,8 @@ compiles everything again.
 
 ## Host OS
 
-Claude runs on Linux in the box, but the commands it gives you, and the scripts
-it writes for you, run on the host. The start script therefore passes the host
+Claude runs on Linux in the box, but the commands it gives the user, and the
+scripts it writes, run on the host. The start script therefore passes the host
 OS to the box in `CLAUDE_BOX_HOST_OS`, for example `macOS 15.2 (arm64)`, and the
 image puts `box-CLAUDE.md` at `/etc/claude-code/CLAUDE.md`. Claude loads that
 file in every box, also with `--no-share`, and it tells Claude what differs on
@@ -434,7 +447,7 @@ the terminal cannot scroll back through the output, and selecting text copies it
 straight away. The box turns that renderer off with
 `CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN=1` and `CLAUDE_CODE_DISABLE_MOUSE=1` in
 `docker-compose.yml`, which means output goes to the terminal's normal
-scrollback and you select and copy text with the host terminal as usual. The
+scrollback, and text is selected and copied in the host terminal as usual. The
 start script also sets `copyOnSelect` to `false` in the box's `claude.json`,
 because Claude reads that key only from `~/.claude.json`.
 
@@ -442,7 +455,7 @@ because Claude reads that key only from `~/.claude.json`.
 
 `suggestions/` holds a starting set of rules — how to write, and what a commit
 message may say — and the hooks that enforce them. The directory mirrors
-`~/.claude`, so you can copy the files by hand, or:
+`~/.claude`, so the files can be copied by hand, or installed with:
 
 ```bash
 ./install-defaults.sh              # install into ~/.claude
@@ -450,18 +463,18 @@ message may say — and the hooks that enforce them. The directory mirrors
 ```
 
 It needs `jq` on the host to merge the settings and `python3` to run the hooks.
-It merges, never replaces: your existing `deny`/`ask` entries and hooks are kept,
+It merges, never replaces: existing `deny`/`ask` entries and hooks are kept,
 a hook is added only if its command is not registered already, and a hook from an
 earlier install has its matcher brought up to date instead of duplicated. A
 timestamped backup of `settings.json` is written first. Running it twice changes
-nothing the second time, and an `allowlist.txt` you have edited is left alone.
+nothing the second time, and an edited `allowlist.txt` is left alone.
 
 Installing on the host is enough for every box: `claude-box` mounts
 `~/.claude/rules` and `~/.claude/scripts` read-only and merges
 `~/.claude/settings.json`. Every hook is registered as
 `$HOME/.claude/scripts/...`, which resolves on the host and inside a box alike,
-and each does nothing when its file is absent — so `--no-share` still gives a
-clean slate.
+and each does nothing when its file is absent, so a box started with
+`--no-share` has none of these rules and hooks.
 
 | Script (`scripts/`) | Runs | What it reads |
 | ------------------- | ---- | ------------- |
@@ -470,7 +483,7 @@ clean slate.
 | `bash/check-bash-command.py` | before every `Bash` call | The command. It runs the two checks below in one process |
 | `git/commit-message.py` | called by the above | The message in a commit, a pull request or a merge request. A line that credits Claude blocks the call |
 | `writing-style/review-notes.py` | called by the above | The note text inside a `glab` or `post-draft.py` command, before it reaches GitLab |
-| `writing-style/inject-rules.py` | on your message, after a tool batch, before a file edit, before compaction | Nothing. It prints the rules again at the end of the context, without the word list a hook already enforces, but only when the last print is far back. It refuses an edit when the last print is five or more steps old, and prints on your message when it is ten or more steps old. The refusal contains the rules, and Claude makes the edit again |
+| `writing-style/inject-rules.py` | on a user message, after a tool batch, before a file edit, before compaction | Nothing. It prints the rules again at the end of the context, without the word list a hook already enforces, but only when the last print is far back. It refuses an edit when the last print is five or more steps old, and prints on a user message when it is ten or more steps old. The refusal contains the rules, and Claude makes the edit again |
 | `writing-style/check-prose-style.py` | when the turn ends | The changed documentation lines and code comments, judged by a small model. Off by default |
 
 `settings.json` registers the hooks, denies reads of `.env` and secrets, and asks
@@ -482,7 +495,7 @@ Each line gives the word, the regex that matches every form of it, and the plain
 replacement. The hook builds its regexes from that file and names the
 replacement when it blocks, so the next attempt does not have to guess.
 `render-words.py` writes the list into the "Words to avoid" section of
-`rules/writing-style.md`, which `install-defaults.sh` does for you. Add a word to
+`rules/writing-style.md`, and `install-defaults.sh` runs it. Add a word to
 `words.txt`, run the installer, and both the hook and the rules are up to date.
 
 A group marked `hook-only` is blocked but left out of the rules file. Latin,
@@ -502,5 +515,5 @@ model-backed check are in [`suggestions/README.md`](suggestions/README.md).
 | `box-CLAUDE.md` | Instructions Claude loads in every box: the host OS and PlatformIO |
 | `entrypoint.sh` | Fixes socket permissions, drops root → the `claude` user |
 | `git-lock-report` | Lists git processes that were killed, from the trace2 log |
-| `install-defaults.sh` | Installs `suggestions/` into your `~/.claude` |
+| `install-defaults.sh` | Installs `suggestions/` into `~/.claude` |
 | `suggestions/` | Shared rules and hooks, laid out like `~/.claude` |

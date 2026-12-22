@@ -51,24 +51,24 @@ Writing-style check failed. Forbidden word(s) in the content, with the replaceme
 Reword and write the file again.
 ```
 
-Naming the replacement is what keeps a block from turning into three. A message
-that only points at the rules file leaves Claude to guess, and a guess is another
-round trip.
+A message that only points at the rules file leaves Claude to guess the
+replacement, and each wrong guess is blocked again. So the message names the
+replacement, and one block is enough.
 
 `render-words.py` writes the same list into the "Words to avoid" section of
 `rules/writing-style.md`, between two markers, and `install-defaults.sh` runs it
 after it copies the rules. So the list Claude reads and the list the hook applies
 are one list. `render-words.py --check` reports a line the hook cannot read, and
-the installer stops when it does — a `words.txt` with a broken regex would
-otherwise stop blocking without a word of warning.
+the installer stops when it does, because a `words.txt` with a broken regex
+would otherwise stop blocking with no warning.
 
 ## The word-list checks
 
 `check-forbidden-words.py` reads the text a tool call would put in the file, so a
 banned word stops the write and Claude rewords before anything reaches disk. It
 only sees what a call passes as its input. A `sed` command, a heredoc, an MCP
-server or a subagent writes the file directly, which is how a banned word used to
-slip through. `scan-changed-files.py` catches those: it finds the changed lines
+server or a subagent writes the file directly, so that check never sees the text.
+`scan-changed-files.py` catches those: it finds the changed lines
 with `git diff` and matches them against the same word list. The write has
 already happened, so it names the file and line and Claude fixes it afterwards.
 
@@ -82,13 +82,13 @@ Three things it does not check:
 
 - **Work outside a git repository.** The scan needs `git diff`, so it does
   nothing elsewhere, including `~/.claude` itself.
-- **Files you edit yourself.** Hooks only see what Claude does.
+- **Files the user edits by hand.** Hooks only see what Claude does.
 - **Generated files.** A file with more than 400 added lines is named in the
-  message and left unscanned, so a rebuilt data file does not bury the report.
+  message and left unscanned, so a rebuilt data file does not fill the report.
 
 ## Review comments on a merge request
 
-A review comment is prose, and the rules apply to it. Neither word-list hook saw
+A review comment is prose, and the rules apply to it. Neither word-list hook sees
 one, because a note goes out through `glab` or `post-draft.py` and never reaches
 a file. `review-notes.py` takes the note text out of the command and matches it
 against the same word list, in three shapes:
@@ -103,7 +103,7 @@ A `GET` on `.../notes` has no body, so it passes. A heredoc in an unrelated
 command is not read, because the command must name one of the three above. The
 hook cannot see a body read from a file or held in a shell variable. Blocks are
 counted per merge request: after three, the message tells Claude to stop
-rewriting and ask you.
+rewriting and ask the user.
 
 ## One process per Bash call
 
@@ -112,18 +112,18 @@ command once, splits the heredoc bodies off it once, and calls
 `git/commit-message.py` and `writing-style/review-notes.py` with the result. The
 first one with something to say ends it: the hook exits 2 with its message.
 
-Both checks used to be hooks in their own right. Each of them returns at once
-when its regex does not match the command, so the work was never the cost — a
-cold `python3` is about 110 ms, and every `Bash` call started one twice. One
-process saves about 150 ms per call. A check whose file is missing is skipped, so a
+Each check returns at once when its regex does not match the command, so the
+checks themselves cost little. Starting a cold `python3` costs about 110 ms, so
+two separate hooks would start two processes on every `Bash` call. One process
+saves about 150 ms per call. A check whose file is missing is skipped, so a
 partial install still runs the other one.
 
 ## No credit to Claude in a commit
 
-A commit belongs to you. Claude's own instructions ask it to add a
+A commit belongs to its author. Claude's own instructions ask it to add a
 `Co-Authored-By: Claude` trailer to every commit message, and a "Generated with
 Claude Code" line to every pull request body, so it adds them back however often
-you say not to. `rules/git-commits.md` forbids both, and
+the user says not to. `rules/git-commits.md` forbids both, and
 `git/commit-message.py` enforces it: a commit, a pull request or a merge
 request whose message names Claude or Anthropic is blocked, and the message has
 to be sent again without the line.
@@ -139,36 +139,36 @@ and `commit`.
 The hook cannot see a message held in a shell variable, written by another
 process, or typed into the editor. A git `commit-msg` hook catches those, because
 git runs it whatever wrote the message. Nothing here installs one, because it
-would apply to your own commits in every repository too.
+would apply to the user's own commits in every repository too.
 
 ## Keeping the rules where the model reads them
 
 The rules are part of every request and nothing removes them, not even
-compaction. What fades is attention: the further a rule is from the end of the
-context, the less it shapes the writing. After a hundred thousand tokens of code
+compaction. However, the further a rule is from the end of the context, the less
+attention the model pays to it. After a hundred thousand tokens of code
 and tool output the rules are ignored while they are still in the request.
 
 `inject-rules.py` prints them again at the end of the context. Each print adds
 a full copy of the rules, about 1,900 tokens, so it prints only when the last
-print is far back. It counts steps: a message you send and a batch of tool calls
+print is far back. It counts steps: a user message and a batch of tool calls
 are one step each. It acts on four events:
 
 - **`PreToolUse`** on `Write`, `Edit`, `MultiEdit` and `NotebookEdit`: most
   prints happen here, just before Claude writes. The section below explains it.
-- **`UserPromptSubmit`**: the script prints the rules on a message you send when
+- **`UserPromptSubmit`**: the script prints the rules on a user message when
   the last print is ten or more steps old. `CLAUDE_WRITING_STYLE_PROMPT_GAP`
   changes the ten, and `0` prints on every message.
 - **`PostToolBatch`**: the script counts the batch and notes whether it edited
   code or documentation. It prints nothing.
-- **`PreCompact`** — asks the compactor to keep the rules in the summary, word
-  for word.
+- **`PreCompact`**: the script asks the compactor to keep the rules in the
+  summary, word for word.
 
 ### Before an edit
 
 Claude writes the text of an edit before any hook runs. A print that comes with
 the edit, or after it, reaches Claude too late for that edit. It helps only the
 next one. After a long stretch of reading code, the last print is far back, and
-the first edit falls back to old habits.
+the first edit no longer follows the rules.
 
 So the `PreToolUse` mode refuses an edit when the rules were last printed five or
 more steps ago. The refusal contains the rules, and Claude makes the same
@@ -181,7 +181,7 @@ off. An edit made with `sed` or a heredoc in `Bash` is not checked here.
 
 Each print has only the sections that matter where Claude writes next. A
 refused edit to a code file gets "Comments", and one to a documentation file,
-such as a `.md` file, gets "Documents". A print on your message gets neither,
+such as a `.md` file, gets "Documents". A print on a user message gets neither,
 because chat usually comes next. The compact instructions get the sections for
 the files the session edited.
 
@@ -209,10 +209,10 @@ injected token is sent once per print and then stays in the context for every
 later request. So one token in the rules file costs much less than one token
 printed forty times, and the rules file is the right place for the list.
 
-The trade is a bigger instruction block against a smaller print. The rules file
-went from 687 to 1162 tokens, and each print dropped by 201, so the two designs
-cost the same at 2.4 user turns and the new one is cheaper past that: 24% less
-at 40 turns.
+The trade is a bigger instruction block against a smaller print. With the taught
+words in it, the rules file is 1,162 tokens instead of 687, and each print is 201
+tokens smaller. Both layouts cost the same at 2.4 user turns, and past that this
+layout is cheaper: 24% less at 40 turns.
 
 ## The model-backed check
 
@@ -221,7 +221,7 @@ hedging, a dropped subject, or whether a comment describes the thing itself.
 `check-prose-style.py` sends the changed prose and the rules to a small model and
 reports what comes back. It sends the rules without the word list, for the same
 reason: that list is enforced before the write lands, so sending it would only
-add a second report of the same word. It is off until you add this to
+add a second report of the same word. It is off until this is added to
 `~/.claude/settings.json`:
 
 ```json
@@ -229,12 +229,12 @@ add a second report of the same word. It is off until you add this to
 ```
 
 Claude Code puts that block in the environment of every hook, and `claude-box`
-copies the host `settings.json` into each box (`claude-box:307`), so one entry
-covers the host and every box. An `export` in your shell reaches a host session
-only: a box is started by `docker compose run`, which passes on nothing from your
-shell. Add `CLAUDE_WRITING_STYLE_LLM: ${CLAUDE_WRITING_STYLE_LLM:-}` to the
-`environment:` block in `docker-compose.yml` if you would rather switch it on per
-box from the shell. The same holds for every variable below.
+merges the host `settings.json` into the settings of each box, so one entry
+covers the host and every box. An `export` in the host shell reaches a host
+session only, because a box is started by `docker compose run`, which passes on
+nothing from the shell. To switch the check on per box from the shell, add
+`CLAUDE_WRITING_STYLE_LLM: ${CLAUDE_WRITING_STYLE_LLM:-}` to the `environment:`
+block in `docker-compose.yml`. The same holds for every variable below.
 
 | Variable | Default | What it does |
 | -------- | ------- | ------------ |
@@ -268,25 +268,25 @@ A fresh reader keeps to the rules in full, which is the whole reason to run it
 outside the session. Its hook entry sets `"async": true` and
 `"asyncRewake": true`, so the turn ends without waiting: the check runs in the
 background, which took 50 to 155 seconds in testing, and wakes Claude with the
-findings. Drop both fields if you would rather the turn wait.
+findings. Drop both fields to make the turn wait for the check.
 
 ## Living with the hooks
 
-If a banned word is genuinely right, add the whole phrase (a clause or a
+When a banned word is the right word, add the whole phrase (a clause or a
 sentence, not a bare word) to `~/.claude/scripts/writing-style/allowlist.txt`.
 Only text inside that phrase is exempt. After three blocks on the same file the
-hook tells Claude to stop rewriting and ask you instead. Inside a box that file
+hook tells Claude to stop rewriting and ask the user instead. Inside a box that file
 is on a read-only mount, so edit it on the host, or drop the `:ro` from the
 `scripts` mount in `claude-box`.
 
 To change the word list, edit `scripts/writing-style/words.txt` and run
 `../install-defaults.sh`. That is the only file to touch: the installer renders
-the taught groups into `rules/writing-style.md` for you, and every hook reads the
+the taught groups into `rules/writing-style.md`, and every hook reads the
 same file. Mark a group `hook-only` to block its words without spending
-instruction space on them. Edit `rules/writing-style.md` outside the two markers to change the rest of
-the guidance.
+instruction space on them. To change the rest of the guidance, edit
+`rules/writing-style.md` outside the two markers.
 
-The scripts follow on their own. `scan-changed-files.py` and `review-notes.py`
+The scripts need no change. `scan-changed-files.py` and `review-notes.py`
 import the list, the allowlist and the skipped paths from
 `check-forbidden-words.py`, and `inject-rules.py` and `check-prose-style.py` read
 `rules/writing-style.md` at run time.

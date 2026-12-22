@@ -42,7 +42,8 @@
 #
 # On macOS the box speaks a notification via `say` when Claude finishes a turn
 # or needs your input, so you can run it unattended. Set CLAUDE_BOX_NOTIFY="" to
-# turn this off.
+# turn this off, or CLAUDE_BOX_NOTIFY=ping (or --ping) to play a sound with
+# `afplay` instead. CLAUDE_BOX_SOUND names the sound file.
 #
 # The container is named claude-box-<name-or-directory> instead of the random
 # name compose would generate, so `docker ps` / `docker exec` are readable. A
@@ -74,6 +75,8 @@
 #   --no-share-settings
 #                     Don't merge host settings.json / overlay CLAUDE.md.
 #   --no-notify       Don't speak notifications (same as CLAUDE_BOX_NOTIFY="").
+#   --ping            Play a sound instead of speaking (same as
+#                     CLAUDE_BOX_NOTIFY=ping).
 #   --allow-commit    Allow "git commit". It is removed from CLAUDE_BOX_BLOCK.
 #                     The deny and ask rules for "git commit" and "git add"
 #                     in the host settings are removed. "git add" runs with
@@ -105,6 +108,7 @@ SHARED_AUTH="${CLAUDE_BOX_SHARED_AUTH-1}"   # share one login across all boxes
 SHARED_MEMORY="${CLAUDE_BOX_SHARED_MEMORY-1}"   # one memory store per repository
 SHARE_GLAB="${CLAUDE_BOX_SHARE_GLAB-1}"   # use the host's GitLab login
 NO_NOTIFY=0
+PING=0
 ALLOW_COMMIT=0
 LIST=0
 SHELL_MODE=0
@@ -148,6 +152,7 @@ parse_args() {
                     --share-settings) SHARE_SETTINGS=1 ;;   # kept: now the default
                     --no-share-settings) SHARE_SETTINGS=0 ;;
                     --no-notify)      NO_NOTIFY=1 ;;
+                    --ping)           PING=1 ;;
                     --allow-commit)   ALLOW_COMMIT=1 ;;
                     *)                echo "Unknown option: $1" >&2; usage; exit 1 ;;
                 esac ;;
@@ -515,7 +520,9 @@ if [ "$ALLOW_COMMIT" = "1" ]; then
         | paste -sd, - || true)"
 fi
 NOTIFY="${CLAUDE_BOX_NOTIFY-1}"    # spoken host notifications; set "" to disable
-[ "$NO_NOTIFY" = "1" ] && NOTIFY=""    # --no-notify overrides the env default
+[ "$PING" = "1" ] && NOTIFY=ping
+[ "$NO_NOTIFY" = "1" ] && NOTIFY=""    # --no-notify overrides the env default and --ping
+SOUND="${CLAUDE_BOX_SOUND:-/System/Library/Sounds/Ping.aiff}"   # played when NOTIFY=ping
 SETTINGS_FILE="$PROJECT_STATE/claude/settings.json"
 HOOK_FILE="$PROJECT_STATE/claude/hooks/block-cmds.sh"
 NOTIFY_HOOK="$PROJECT_STATE/claude/hooks/notify.sh"
@@ -767,20 +774,36 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 trap 'exit 129' HUP
 
-# Start the spoken-notification watcher: tail the notify log the box's hooks
-# append to and speak each line via `say`. macOS only (say); cleaned up on exit.
-if [ -n "$NOTIFY" ] && command -v say >/dev/null 2>&1; then
+# Start the notification watcher: tail the notify log the box's hooks append to,
+# and speak each line via `say` or play $SOUND via `afplay`. macOS only; cleaned
+# up on exit.
+PLAYER=""
+if [ "$NOTIFY" = "ping" ]; then
+    if command -v afplay >/dev/null 2>&1 && [ -f "$SOUND" ]; then
+        PLAYER=ping
+    elif command -v afplay >/dev/null 2>&1; then
+        echo ">> Notify:   off, the sound file $SOUND does not exist" >&2
+    fi
+elif [ -n "$NOTIFY" ] && command -v say >/dev/null 2>&1; then
+    PLAYER=say
+fi
+if [ -n "$PLAYER" ]; then
     : > "$NOTIFY_LOG"
     # Run in its own process group (set -m) with detached fds, so we can kill the
     # whole pipeline on exit (a plain kill would orphan tail) and it never holds
     # our stdout open.
     set -m
     ( tail -n0 -F "$NOTIFY_LOG" 2>/dev/null | while IFS= read -r line; do
-          [ -n "$line" ] && say "$line"
+          [ -n "$line" ] || continue
+          if [ "$PLAYER" = "ping" ]; then afplay "$SOUND"; else say "$line"; fi
       done ) </dev/null >/dev/null 2>&1 &
     NOTIFIER_PID=$!
     set +m
-    echo ">> Notify:   spoken via \`say\` on finish + needs-input (name: $SAY_LABEL)"
+    if [ "$PLAYER" = "ping" ]; then
+        echo ">> Notify:   $(basename "$SOUND") via \`afplay\` on finish + needs-input"
+    else
+        echo ">> Notify:   spoken via \`say\` on finish + needs-input (name: $SAY_LABEL)"
+    fi
 fi
 
 # Not exec'd: we stay alive so the trap can stop the notifier afterwards.
