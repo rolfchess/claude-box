@@ -9,22 +9,29 @@ tool output win. Printing the rules again puts them where the model reads them.
 
 Four modes, one per hook event. Each reads the hook input JSON from stdin.
 
-    --mode=prompt    UserPromptSubmit. Its stdout is shown to Claude, so the
-                     rules land at the end of the context on every user turn.
-    --mode=batch     PostToolBatch. Fires once after each batch of tool calls
-                     resolves, which is the only re-injection point in a long run
-                     with no user turn. Prints the rules every EVERY_N batches,
-                     and sooner when the batch wrote a documentation file.
+    --mode=prompt    UserPromptSubmit. Counts the turn, and prints the rules at
+                     the end of the context when the last print is PROMPT_GAP
+                     or more steps old.
+    --mode=batch     PostToolBatch. Counts the batch and prints nothing.
     --mode=write     PreToolUse on a file edit. The text of an edit is written
                      before any hook runs, so a print that comes with the edit
                      comes too late for it. When the last print is WRITE_GAP or
-                     more batches old, the edit is refused with the rules, and
+                     more steps old, the edit is refused with the rules, and
                      Claude writes it again with the rules just read.
     --mode=compact   PreCompact. Its stdout is appended to the compact
                      instructions, which keeps the rules in the summary.
 
-The "Comments" section applies only to code. It is left out of what is printed
-until the session edits a file that is not documentation.
+A step is a user turn or a batch of tool calls. Each print adds a full copy of
+the rules to the context, so the rules are printed only when they are far back,
+and mostly just before a file is written.
+Each print has only the sections that matter where Claude writes next. An edit
+to a code file gets "Comments", an edit to a documentation file gets "Documents",
+and a user turn, which is mostly followed by chat, gets neither. The compact
+instructions get the sections for the files the session edited.
+
+"When the style checker and you disagree" is never printed: the prose checker
+gives the same advice in its message, when a finding comes in. HTML comments
+are left out too, because they are notes for the person editing the rules file.
 
 The generated word list is left out of what is printed. A regex already blocks
 every word in it before the write lands, and the block message names the
@@ -36,13 +43,14 @@ longer than that is trimmed here first.
 
 The script does nothing when the rules file is absent, and never exits non-zero:
 a failure here must not stop a turn. On PostToolBatch an exit code of 2 stops the
-agentic loop, so this mode reports through stdout only.
+agentic loop.
 """
 
 import hashlib
 import importlib.util
 import json
 import os
+import re
 import sys
 import tempfile
 
@@ -55,22 +63,27 @@ RULES = os.environ.get("CLAUDE_WRITING_STYLE_RULES") or os.path.join(
     "rules", "writing-style.md",
 )
 
-# Batches between two prints in a run without user turns.
-EVERY_N = int(os.environ.get("CLAUDE_WRITING_STYLE_EVERY_N") or 15)
+# A user turn prints the rules when they were last printed this many steps ago
+# or more. 0 prints them on every turn.
+PROMPT_GAP = int(os.environ.get("CLAUDE_WRITING_STYLE_PROMPT_GAP") or 10)
 
-# After a batch that wrote a documentation file, print again once this many
-# batches have passed since the last print.
-PROSE_GAP = 3
-
-# An edit is refused when the rules were last printed this many batches ago or
+# An edit is refused when the rules were last printed this many steps ago or
 # more. 0 turns the check off.
 WRITE_GAP = int(os.environ.get("CLAUDE_WRITING_STYLE_WRITE_GAP") or 5)
 
 # The tools that edit a file.
 EDIT_TOOLS = ("Write", "Edit", "MultiEdit", "NotebookEdit")
 
-# The section that is printed only once the session has edited code.
+# The section printed with an edit to a code file.
 COMMENTS_HEADING = "## Comments"
+
+# The section printed with an edit to a documentation file.
+DOCUMENTS_HEADING = "## Documents"
+
+# The section never printed, because the prose checker's message has it.
+DISAGREE_HEADING = "## When the style checker and you disagree"
+
+HTML_COMMENT = re.compile(r"\n?<!--.*?-->", re.DOTALL)
 
 # Suffixes of files that are prose from the first character. A code file holds
 # prose too, in its comments, but those are covered by the regular print.
@@ -103,7 +116,7 @@ def without_section(text, heading):
     return text[:start] + text[end:]
 
 
-def rules_text(with_comments=True):
+def rules_text(with_comments=False, with_documents=False):
     """The rules, without the word list, trimmed to what fits, or None."""
     try:
         with open(RULES, encoding="utf-8") as handle:
@@ -118,6 +131,10 @@ def rules_text(with_comments=True):
         pass  # print the rules in full rather than none at all
     if not with_comments:
         text = without_section(text, COMMENTS_HEADING)
+    if not with_documents:
+        text = without_section(text, DOCUMENTS_HEADING)
+    text = without_section(text, DISAGREE_HEADING)
+    text = HTML_COMMENT.sub("", text).strip()
     lines = text.splitlines()[:MAX_LINES]
     return "\n".join(lines)[:MAX_CHARS]
 
@@ -140,7 +157,7 @@ def state_path(session_id):
 
 
 def load_state(session_id):
-    """The batch count, the batch of the last print, and whether code was edited."""
+    """The batch count, the batch of the last print, and whether code and documentation were edited."""
     try:
         with open(state_path(session_id), encoding="utf-8") as handle:
             saved = json.load(handle)
@@ -148,9 +165,10 @@ def load_state(session_id):
             "count": int(saved.get("count", 0)),
             "printed": int(saved.get("printed", 0)),
             "code": bool(saved.get("code", False)),
+            "docs": bool(saved.get("docs", False)),
         }
     except (OSError, ValueError, TypeError, AttributeError):
-        return {"count": 0, "printed": 0, "code": False}
+        return {"count": 0, "printed": 0, "code": False, "docs": False}
 
 
 def save_state(session_id, state):
@@ -187,7 +205,7 @@ def edited_paths(data):
 
 
 def batch_mode(data):
-    """Print the rules when enough tool batches have passed."""
+    """Count a tool batch as a step, and note whether it edited code or documentation."""
     session_id = data.get("session_id")
     state = load_state(session_id)
     state["count"] += 1
@@ -195,19 +213,28 @@ def batch_mode(data):
     paths = edited_paths(data)
     if any(not is_prose(path) for path in paths):
         state["code"] = True
+    if any(map(is_prose, paths)):
+        state["docs"] = True
+    save_state(session_id, state)
 
-    since = state["count"] - state["printed"]
-    due = since >= EVERY_N or (any(map(is_prose, paths)) and since >= PROSE_GAP)
+
+def prompt_mode(data):
+    """Count a user turn as a step, and print the rules when the last print is old."""
+    session_id = data.get("session_id")
+    state = load_state(session_id)
+    state["count"] += 1
+
+    due = state["count"] - state["printed"] >= PROMPT_GAP
     if due:
         state["printed"] = state["count"]
     save_state(session_id, state)
 
-    text = rules_text(state["code"]) if due else None
+    text = rules_text() if due else None
     if not text:
         return
     print(json.dumps({
         "hookSpecificOutput": {
-            "hookEventName": "PostToolBatch",
+            "hookEventName": "UserPromptSubmit",
             "additionalContext": wrapped(text),
         },
         "suppressOutput": True,
@@ -221,7 +248,9 @@ def write_mode(data):
     path = edited_path(data.get("tool_input"))
     if not path:
         return
-    if not is_prose(path):
+    if is_prose(path):
+        state["docs"] = True
+    else:
         state["code"] = True
 
     stale = WRITE_GAP > 0 and state["count"] - state["printed"] >= WRITE_GAP
@@ -229,7 +258,8 @@ def write_mode(data):
         state["printed"] = state["count"]
     save_state(session_id, state)
 
-    text = rules_text(state["code"]) if stale else None
+    prose = is_prose(path)
+    text = rules_text(not prose, prose) if stale else None
     if not text:
         return
     print(json.dumps({
@@ -265,24 +295,15 @@ def main() -> int:
     if mode == "write":
         write_mode(data)
         return 0
-
-    session_id = data.get("session_id")
-    state = load_state(session_id)
-    text = rules_text(state["code"])
-    if not text:
+    if mode == "prompt":
+        prompt_mode(data)
         return 0
 
-    if mode == "prompt":
-        state["printed"] = state["count"]
-        save_state(session_id, state)
-        print(json.dumps({
-            "hookSpecificOutput": {
-                "hookEventName": "UserPromptSubmit",
-                "additionalContext": wrapped(text),
-            },
-            "suppressOutput": True,
-        }))
-    elif mode == "compact":
+    state = load_state(data.get("session_id"))
+    text = rules_text(state["code"], state["docs"])
+    if not text:
+        return 0
+    if mode == "compact":
         print(
             "Keep the writing-style rules in the summary, in full and word for "
             f"word, under their own heading:\n\n{text}"

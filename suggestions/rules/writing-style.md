@@ -36,26 +36,26 @@ missing context.
 - Use no euphemisms, and no metaphors when a plain word works. Name the thing plainly.
 - Say things directly. Do not hedge.
 - Never use the words listed under "Words to avoid" below. Each one has a plain replacement.
-- Do not write "today" for the state of the code or the project. Write "now", or write the date:
-  "as the code is now", not "as the code is today". The word is fine when it means the day itself.
-- Write words in full, not as abbreviations: "for example" not "e.g.", "that is" not "i.e.",
-  "Product Owner" not "PO".
-- Some technical abbreviations are allowed. Readers know them better than the full words, so do not
-  spell them out:
-  - Names: ID, UUID, URL, URI, API, SDK, CLI, UI, UX, OS, IP, DNS.
-  - Sizes and units: KB, MB, GB, TB, ms.
-  - Hardware: CPU, GPU, RAM.
-  - Formats: JSON, XML, YAML, CSV, HTML, CSS, SQL, PDF.
-  - Protocols: HTTP, HTTPS, SSH, TLS, TCP, JWT.
-  - Development: CI, PR, MR, MDC.
-  - Write "the ID of the user", "a size of 10MB" and "the Apple SDK". Write any abbreviation that is
-    not on this list in full.
+- Do not use relative time such as "today", "currently" or "recently" for the state of the code
+  or the project, because the text is read later. Write "now" in chat and a date in a file:
+  "since March 2026".
+- Write Latin and English shorthand in full: "for example" not "e.g.", "that is" not "i.e.".
+
+## Abbreviations
+
+A technical abbreviation is fine when a developer reads it faster than the full words and it has
+one meaning in the context: ID, URL, API, CLI, OS, USB, GPIO, SPI, JSON, SQL, HTTP, SSH, CI, PR.
+
+Write the full words for a role, process or business term, a name used only inside the company or
+a project, and anything with more than one meaning: "Product Owner", not "PO", which is also a
+purchase order; "acceptance criteria", not "AC". For a technical abbreviation the reader may not
+know, write the full words once, with the abbreviation in brackets: "Bluetooth Low Energy (BLE)".
 
 ## Complete sentences
 
 Do not drop the subject or verb. Write "This is natural to do when X", not "Natural to do when X";
-"It is reversible", not "Reversible". A docstring sentence about the function itself may open with
-the verb, as docstrings always have: "Returns the contract", not "It returns the contract".
+"It is reversible", not "Reversible". A doc comment about the function itself may open with the
+verb, as doc comments always have: "Returns the contract", not "It returns the contract".
 
 ## Example
 
@@ -67,25 +67,32 @@ data."
 
 ## Comments
 
-Code comments follow stricter limits than prose, because they sit next to the code and are read
-many times. The rules above about connected sentences still apply, but a comment stays short.
+A comment sits next to the code and is read every time the code is, so keep it to one line where
+you can, two at most. Reasoning that needs a paragraph goes in the README or the ticket.
 
-- A comment or docstring on a function or type says **what** it does — its purpose or contract — in
-  its own terms. Not how it is implemented, and not why a caller uses it.
-- Open a function's docstring with a verb that says what it does, and name the thing it acts on.
-  "Runs the renewals for contracts whose next period is due", not "One renewal run." A bare noun
-  phrase leaves the reader to guess the verb, and a filler verb such as "performs" or "executes"
-  only pads it.
-- Keep the description inward: describe the thing itself, not how callers or other systems use it.
-  The docstring of a function that loads a user says what it returns; it does not describe the
-  sign-up flow that calls it.
-- A caller's reasoning belongs in a comment at the call site, not on the shared function it calls.
-- Comment only complex logic and complex technical decisions or issues. The test is whether the
-  reader could work it out from the code alone: why an old API version refuses a request, or a
-  date calculation whose result is not obvious, earns a line. A restatement of the next line does
-  not.
-- Keep a comment to one line where you can, two at most. Reasoning that needs a paragraph belongs
-  in the README or the ticket, not above the code.
+- A doc comment (KDoc, Javadoc, JSDoc or a Python docstring) on a function or type says what it
+  does: its purpose or contract. It does not say how it is implemented, or why a caller uses it;
+  that reason goes in a comment at the call site.
+- Open a function's doc comment with a verb and name the thing it acts on: "Runs the renewals for
+  contracts whose next period is due", not "One renewal run." A filler verb such as "performs" or
+  "executes" adds nothing.
+- Inside a function, comment only what the reader cannot work out from the code: why an old API
+  version refuses a request, or a date calculation whose result is not obvious. Do not restate the
+  next line.
+
+## Documents
+
+A README, a docs page or a wiki page describes its subject as it is, for a reader who does not
+know how the text came about.
+
+- Open with the subject, not the document: "The box mounts …", not "This README describes …".
+  Write no "as mentioned above" and no closing summary.
+- Leave out how the text was made: its sources, the conversation it came from, what was left out,
+  and that an agent wrote it. That goes in the commit message or the MR description.
+- When the material does not say something, leave it out or write "Not documented.", never "I
+  could not find out".
+- Write descriptive text without "we", "our" or "you": "claude-box copies the settings", not "we
+  copy the settings". Write a procedure in the imperative: "Run install-defaults.sh".
 
 <!-- The section below is written by scripts/writing-style/render-words.py from
      scripts/writing-style/words.txt. Edit words.txt, not this section, and run
@@ -149,6 +156,18 @@ Use the plain word on the right. A hook blocks a write that uses one of these an
 - "essentially" -> Cut it.
 - "simply" -> Cut it.
 - "in order to" -> "to".
+
+### A text that talks about itself
+
+- "this page describes", "this document explains" -> Open with the subject: "The box mounts …".
+- "as mentioned above", "as noted earlier" -> Link to the section, or state the fact again.
+- "in summary", "in conclusion" -> Cut the closing summary.
+
+### Relative time
+
+- "recently" -> A date: "since March 2026".
+- "nowadays", "these days" -> "now", or a date.
+- "last week", "last month" -> A date.
 
 ### Abbreviations
 

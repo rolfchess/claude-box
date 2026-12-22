@@ -470,7 +470,7 @@ clean slate.
 | `bash/check-bash-command.py` | before every `Bash` call | The command. It runs the two checks below in one process |
 | `git/commit-message.py` | called by the above | The message in a commit, a pull request or a merge request. A line that credits Claude blocks the call |
 | `writing-style/review-notes.py` | called by the above | The note text inside a `glab` or `post-draft.py` command, before it reaches GitLab |
-| `writing-style/inject-rules.py` | on your message, after a tool batch, before a file edit, before compaction | Nothing. It prints the rules again at the end of the context, without the word list a hook already enforces. It refuses an edit when the last print is five or more batches old. The refusal contains the rules, and Claude makes the edit again |
+| `writing-style/inject-rules.py` | on your message, after a tool batch, before a file edit, before compaction | Nothing. It prints the rules again at the end of the context, without the word list a hook already enforces, but only when the last print is far back. It refuses an edit when the last print is five or more steps old, and prints on your message when it is ten or more steps old. The refusal contains the rules, and Claude makes the edit again |
 | `writing-style/check-prose-style.py` | when the turn ends | The changed documentation lines and code comments, judged by a small model. Off by default |
 
 `settings.json` registers the hooks, denies reads of `.env` and secrets, and asks

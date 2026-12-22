@@ -516,14 +516,21 @@ def main() -> int:
         "",
     ]
     for path, number, rule, fix in fresh[:MAX_REPORTED]:
-        report.append(f"  {path}:{number}  {rule}")
+        again = counts.get(line_key(path, number), 0) >= 2
+        mark = "  (reported before: rewrite it, do not defend it again)" if again else ""
+        report.append(f"  {path}:{number}  {rule}{mark}")
         if fix:
             report.append(f"      suggestion: {fix}")
     if len(fresh) > MAX_REPORTED:
         report.append(f"  ... and {len(fresh) - MAX_REPORTED} more")
     report.append("")
     report.append(
-        "Fix each line, or tell the user which finding you disagree with and why."
+        "The reader sees each line with little context, so it is sometimes "
+        "wrong. Apply a finding when it is right. When it is wrong, tell the "
+        "user once why, with the file and line and the rule or the way the "
+        "codebase already writes it. A line reported a second time is unclear "
+        "whatever the rule says: rewrite it into something new. Never change "
+        "words someone else wrote and you quote."
     )
     print("\n".join(report), file=sys.stderr)
     return 2

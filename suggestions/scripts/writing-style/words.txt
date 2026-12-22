@@ -98,6 +98,16 @@ essentially | | Cut it. |
 simply | | Cut it. |
 in order to | | "to" |
 
+## A text that talks about itself
+this page describes, this document explains | this (?:page|document|readme|section|guide|file) (?:describes|explains|covers|documents|outlines) | Open with the subject: "The box mounts …". |
+as mentioned above, as noted earlier | as (?:mentioned|noted|described|discussed|explained|said) (?:above|earlier|before|previously) | Link to the section, or state the fact again. |
+in summary, in conclusion | in (?:summary|conclusion)|to summari[sz]e | Cut the closing summary. |
+
+## Relative time
+recently | | A date: "since March 2026". |
+nowadays, these days | nowadays|these days | "now", or a date |
+last week, last month | last (?:week|month|year|quarter|sprint) | A date. |
+
 ## An idiom or a metaphor | hook-only
 escape hatch | escape hatch(?:es)? | "a way to override it", "an exception" | No euphemisms.
 deep dive | deep[ -]dive | "read it closely", "look at it in detail" |

@@ -148,16 +148,18 @@ compaction. What fades is attention: the further a rule is from the end of the
 context, the less it shapes the writing. After a hundred thousand tokens of code
 and tool output the rules are ignored while they are still in the request.
 
-`inject-rules.py` prints them again at the end of the context, on four events:
+`inject-rules.py` prints them again at the end of the context. Each print adds
+a full copy of the rules, about 1,900 tokens, so it prints only when the last
+print is far back. It counts steps: a message you send and a batch of tool calls
+are one step each. It acts on four events:
 
-- **`UserPromptSubmit`** — every message you send, so the rules land right after
-  your prompt.
-- **`PostToolBatch`** — every fifteenth batch of tool calls, and after three when
-  the batch wrote a `.md` file. This is the only place to print them in a long
-  run with no message from you. `CLAUDE_WRITING_STYLE_EVERY_N` changes the
-  interval.
-- **`PreToolUse`** on `Write`, `Edit`, `MultiEdit` and `NotebookEdit` — see
-  below.
+- **`PreToolUse`** on `Write`, `Edit`, `MultiEdit` and `NotebookEdit`: most
+  prints happen here, just before Claude writes. The section below explains it.
+- **`UserPromptSubmit`**: the script prints the rules on a message you send when
+  the last print is ten or more steps old. `CLAUDE_WRITING_STYLE_PROMPT_GAP`
+  changes the ten, and `0` prints on every message.
+- **`PostToolBatch`**: the script counts the batch and notes whether it edited
+  code or documentation. It prints nothing.
 - **`PreCompact`** — asks the compactor to keep the rules in the summary, word
   for word.
 
@@ -169,20 +171,30 @@ next one. After a long stretch of reading code, the last print is far back, and
 the first edit falls back to old habits.
 
 So the `PreToolUse` mode refuses an edit when the rules were last printed five or
-more tool batches ago. The refusal contains the rules, and Claude makes the same
+more steps ago. The refusal contains the rules, and Claude makes the same
 edit again with the rules just read. The print resets the count, so the next
 edits pass. The cost is one rewritten edit after each long stretch without a
 print. `CLAUDE_WRITING_STYLE_WRITE_GAP` changes the five, and `0` turns the check
 off. An edit made with `sed` or a heredoc in `Bash` is not checked here.
 
-### Comments only after code
+### What each print has
 
-The "Comments" section applies only to code. It is left out of the print until
-the session edits a file that is not documentation, and it is printed from then
-on. A session that only writes chat and documentation saves 554 characters per
-print, about a quarter. The section stays in `rules/writing-style.md`, so it is
-always part of the instructions, and `check-prose-style.py` still sends it to
-the judge.
+Each print has only the sections that matter where Claude writes next. A
+refused edit to a code file gets "Comments", and one to a documentation file,
+such as a `.md` file, gets "Documents". A print on your message gets neither,
+because chat usually comes next. The compact instructions get the sections for
+the files the session edited.
+
+"When the style checker and you disagree" is never printed. The prose checker
+gives the same advice in its message, when a finding comes in, and it marks a
+line it reports for the second time. HTML comments in the rules file are left
+out too.
+
+All sections stay in `rules/writing-style.md`, so they are always part of the
+instructions, and `check-prose-style.py` still sends them to the judge. A print
+is 4,205 to 5,080 characters, and 5,854 in the compact instructions. The script
+cuts a print at 7,500 characters, because Claude Code cuts injected context at
+8,000.
 
 The word list is left out of what is printed. A regex blocks every word in it
 before the write lands, and the block message names the replacement, so
