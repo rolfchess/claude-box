@@ -41,7 +41,7 @@
 # Set either env var to "" to turn that block off.
 #
 # On macOS the box speaks a notification via `say` when Claude finishes a turn
-# or needs your input, so you can run it unattended. Set CLAUDE_BOX_NOTIFY="" to
+# or needs your input, so you can run it unattended. Set CLAUDE_BOX_NOTIFY=off to
 # turn this off, or CLAUDE_BOX_NOTIFY=ping (or --ping) to play a sound with
 # `afplay` instead. CLAUDE_BOX_SOUND names the sound file.
 #
@@ -59,6 +59,12 @@
 # how they are named:  docker ps --filter label=claude-box
 # `claude-box --list` prints exactly that, with the project directory.
 #
+# Every CLAUDE_BOX_* setting can also be put in ~/.config/claude-box/claude-box.conf
+# as NAME=value lines; claude-box.example.conf lists them all. An environment variable wins
+# over the file, and a flag wins over both. CLAUDE_BOX_CONFIG_FILE names another
+# file. The file also has settings for --workspace (CLAUDE_BOX_WORKSPACE=1),
+# --no-share (CLAUDE_BOX_SHARE=0) and --allow-commit (CLAUDE_BOX_ALLOW_COMMIT=1).
+#
 # Options:
 #   --shell           Open a bash shell instead of Claude.
 #   --name NAME       Use NAME instead of the directory name for the container
@@ -74,7 +80,7 @@
 #   --no-share-glab   Don't share the host GitLab login; keep it per-directory.
 #   --no-share-settings
 #                     Don't merge host settings.json / overlay CLAUDE.md.
-#   --no-notify       Don't speak notifications (same as CLAUDE_BOX_NOTIFY="").
+#   --no-notify       Don't speak notifications (same as CLAUDE_BOX_NOTIFY=off).
 #   --ping            Play a sound instead of speaking (same as
 #                     CLAUDE_BOX_NOTIFY=ping).
 #   --allow-commit    Allow "git commit". It is removed from CLAUDE_BOX_BLOCK.
@@ -95,21 +101,67 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+# Settings that the config file may set. Each one is also read from the
+# environment, and the environment wins over the file.
+CONFIG_KEYS=" CLAUDE_BOX_HOME CLAUDE_BOX_WORKSPACE CLAUDE_BOX_SHARE
+ CLAUDE_BOX_SHARE_SETTINGS CLAUDE_BOX_SHARED_AUTH CLAUDE_BOX_SHARED_MEMORY
+ CLAUDE_BOX_SHARE_GLAB CLAUDE_BOX_ALLOW_COMMIT CLAUDE_BOX_BLOCK
+ CLAUDE_BOX_BLOCK_PATHS CLAUDE_BOX_NOTIFY CLAUDE_BOX_SOUND CLAUDE_BOX_KEEP
+ CLAUDE_BOX_CONTAINER_NAME CLAUDE_BOX_CONFIG_DIRS CLAUDE_BOX_MEMORY
+ CLAUDE_BOX_CREDENTIALS CLAUDE_BOX_CLAUDE_JSON CLAUDE_BOX_NO_GIT_COMMONDIR "
+CONFIG_FILE="${CLAUDE_BOX_CONFIG_FILE:-${XDG_CONFIG_HOME:-$HOME/.config}/claude-box/claude-box.conf}"
+
+# Reads NAME=value lines from the config file into the settings that the
+# environment does not set. A value may be quoted, and "#" starts a comment.
+load_config() {
+    [ -f "$CONFIG_FILE" ] || return 0
+    local line key value n=0
+    while IFS= read -r line || [ -n "$line" ]; do
+        n=$((n + 1))
+        line="${line#"${line%%[![:space:]]*}"}"
+        case "$line" in ''|'#'*) continue ;; esac
+        line="${line#export }"
+        case "$line" in
+            *=*) ;;
+            *) echo "claude-box: $CONFIG_FILE:$n: expected NAME=value" >&2; exit 1 ;;
+        esac
+        key="${line%%=*}"
+        value="${line#*=}"
+        case "$value" in
+            \"*) value="${value#\"}"; value="${value%%\"*}" ;;
+            \'*) value="${value#\'}"; value="${value%%\'*}" ;;
+            *)   value="${value%%[[:space:]]#*}"
+                 value="${value%"${value##*[![:space:]]}"}" ;;
+        esac
+        case "$value" in "~"|"~/"*) value="$HOME${value#\~}" ;; esac
+        case "$CONFIG_KEYS" in
+            *[[:space:]]"$key"[[:space:]]*) ;;
+            *) echo "claude-box: $CONFIG_FILE:$n: unknown setting '$key'" >&2; exit 1 ;;
+        esac
+        [ -n "${!key+x}" ] && continue
+        printf -v "$key" '%s' "$value"
+    done < "$CONFIG_FILE"
+}
+load_config
+
 CLAUDE_BOX_HOME="${CLAUDE_BOX_HOME:-$HOME/.claude-box}"
 
 usage() { sed -n '2,/-h, --help/p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
 
 CMD=(claude --mcp-config /etc/claude-box/mcp.json --dangerously-skip-permissions)
 MIRROR_PATH=1
+[ "${CLAUDE_BOX_WORKSPACE:-0}" = "1" ] && MIRROR_PATH=0
 REBUILD=0
-SHARE_CONFIG=1
+SHARE_CONFIG="${CLAUDE_BOX_SHARE-1}"   # overlay the host ~/.claude config and MCP servers
 SHARE_SETTINGS="${CLAUDE_BOX_SHARE_SETTINGS-1}"   # merge host settings.json (hooks, deny rules)
+[ "$SHARE_CONFIG" = "0" ] && SHARE_SETTINGS=0
 SHARED_AUTH="${CLAUDE_BOX_SHARED_AUTH-1}"   # share one login across all boxes
 SHARED_MEMORY="${CLAUDE_BOX_SHARED_MEMORY-1}"   # one memory store per repository
 SHARE_GLAB="${CLAUDE_BOX_SHARE_GLAB-1}"   # use the host's GitLab login
 NO_NOTIFY=0
 PING=0
-ALLOW_COMMIT=0
+ALLOW_COMMIT="${CLAUDE_BOX_ALLOW_COMMIT:-0}"
 LIST=0
 SHELL_MODE=0
 RESUME_ARGS=()
@@ -519,7 +571,12 @@ if [ "$ALLOW_COMMIT" = "1" ]; then
         | grep -Ev '^[[:space:]]*git[[:space:]]+commit[[:space:]]*$' \
         | paste -sd, - || true)"
 fi
-NOTIFY="${CLAUDE_BOX_NOTIFY-1}"    # spoken host notifications; set "" to disable
+NOTIFY="${CLAUDE_BOX_NOTIFY-speak}"    # speak, ping or off; empty below means off
+case "$NOTIFY" in
+    speak|ping) ;;
+    off) NOTIFY="" ;;
+    *) echo "claude-box: CLAUDE_BOX_NOTIFY is '$NOTIFY', expected speak, ping or off" >&2; exit 1 ;;
+esac
 [ "$PING" = "1" ] && NOTIFY=ping
 [ "$NO_NOTIFY" = "1" ] && NOTIFY=""    # --no-notify overrides the env default and --ping
 SOUND="${CLAUDE_BOX_SOUND:-/System/Library/Sounds/Ping.aiff}"   # played when NOTIFY=ping
@@ -669,7 +726,7 @@ if [ "$ATTACH" = "0" ] && [ -n "$NOTIFY" ]; then
     cat > "$NOTIFY_HOOK" <<EOF
 #!/usr/bin/env bash
 # Auto-generated by claude-box. Appends a spoken-notification line to the notify
-# log, which a host-side watcher reads and pipes to \`say\`. Set CLAUDE_BOX_NOTIFY=""
+# log, which a host-side watcher reads and pipes to \`say\`. Set CLAUDE_BOX_NOTIFY=off
 # to disable; do not edit this file.
 input="\$(cat)"
 event="\$(printf '%s' "\$input" | jq -r '.hook_event_name // empty' 2>/dev/null)"
