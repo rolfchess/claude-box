@@ -28,8 +28,8 @@ git clone git@github.com:rolfchess/claude-box.git ~/code/claude-box
 The script reads `docker-compose.yml` next to itself, so put the checkout on the `PATH` or make an
 alias. A symlink from somewhere else does not work.
 
-The rules and hooks in `suggestions/` are optional. Install them once on the host and every box gets
-them — see [Shared defaults](#shared-defaults-rules-and-hooks).
+The rules and hooks in `suggestions/` are optional. Install them once on the host and every box
+gets them — see [Shared defaults](#shared-defaults-rules-and-hooks).
 
 ## Usage
 
@@ -38,48 +38,54 @@ claude-box                       # mount the current directory
 claude-box ~/code/my-app         # mount a specific directory
 ```
 
-| Flag                  | What it does                                                                  |
-| --------------------- | ----------------------------------------------------------------------------- |
-| `--shell`             | Open a bash shell instead of Claude                                           |
-| `--name NAME`         | Name the box, for the container name and the spoken notifications             |
-| `--workspace`         | Mount the project at `/workspace` instead of its host path                    |
-| `--no-share`          | Do not overlay any host `~/.claude` config                                    |
-| `--no-share-settings` | Do not merge the host `settings.json`, do not overlay `CLAUDE.md`             |
-| `--no-shared-auth`    | Keep the Claude login per directory                                           |
-| `--no-notify`         | Do not speak notifications                                                    |
-| `--ping`              | Play a sound for a notification instead of speaking it                        |
-| `--allow-commit`      | Allow `git commit` and run `git add` with no prompt; `git push` stays blocked |
-| `-r`, `--resume [ID]` | Resume a conversation, as `claude --resume`                                   |
-| `-c`, `--continue`    | Continue the last conversation, as `claude --continue`                        |
-| `--rebuild`           | Rebuild the image, after editing the `Dockerfile`                             |
-| `--list`              | List the boxes on this daemon and exit                                        |
-| `--help`              | Print the options                                                             |
+| Flag                  | What it does                                                                           |
+| --------------------- | -------------------------------------------------------------------------------------- |
+| `--shell`             | Open a bash shell instead of Claude                                                    |
+| `--name NAME`         | Name the box, for the container name and the spoken notifications                      |
+| `--workspace`         | Mount the project at `/workspace` instead of its host path                             |
+| `--no-share`          | Do not overlay any host `~/.claude` config, merge its settings or copy its MCP servers |
+| `--no-share-settings` | Do not merge the host `settings.json`, do not overlay `CLAUDE.md`                      |
+| `--no-shared-auth`    | Keep the Claude login per directory                                                    |
+| `--no-shared-memory`  | Keep memory per directory and not per repository                                       |
+| `--no-share-glab`     | Give the box a GitLab login of its own and not the host login                          |
+| `--no-notify`         | Do not speak notifications                                                             |
+| `--ping`              | Play a sound for a notification instead of speaking it                                 |
+| `--allow-commit`      | Allow `git commit` and run `git add` with no prompt; `git push` stays blocked          |
+| `-r`, `--resume [ID]` | Resume a conversation, as `claude --resume`                                            |
+| `-c`, `--continue`    | Continue the last conversation, as `claude --continue`                                 |
+| `--rebuild`           | Rebuild the image, after editing the `Dockerfile`                                      |
+| `--list`              | List the boxes on this daemon and exit                                                 |
+| `--help`              | Print the options                                                                      |
+
+By default the project is mounted at its **real host path** inside the container
+(`~/code/my-app` → `/Users/you/code/my-app`), so a file path that Testcontainers mounts is the same
+in the box and on the host. See [Testcontainers](#testcontainers). Claude starts in that directory.
 
 The settings below can be given as environment variables or in a config file, see
 [Config file](#config-file).
 
-| Variable                      | Default                            | What it does                                                                   |
-| ----------------------------- | ---------------------------------- | ------------------------------------------------------------------------------ |
-| `CLAUDE_BOX_HOME`             | `~/.claude-box`                    | Where the per-project state lives                                              |
-| `CLAUDE_BOX_BLOCK`            | `git commit,git push`              | Blocked commands                                                               |
-| `CLAUDE_BOX_BLOCK_PATHS`      | `.m2/repository`                   | Blocked paths                                                                  |
-| `CLAUDE_BOX_CONFIG_DIRS`      | `dticket sonarcloud`               | Directories under `~/.config` to mount                                         |
-| `CLAUDE_BOX_CONTAINER_NAME`   | from the directory name            | Container name                                                                 |
-| `CLAUDE_BOX_KEEP`             | `0`                                | `1` leaves the container up on exit                                            |
-| `CLAUDE_BOX_NOTIFY`           | `speak`                            | `speak` says a line, `ping` plays a sound, and `off` turns notifications off   |
-| `CLAUDE_BOX_SOUND`            | `/System/Library/Sounds/Ping.aiff` | The sound that `ping` plays                                                    |
-| `CLAUDE_BOX_SHARED_AUTH`      | `1`                                | `0` keeps the login per directory                                              |
-| `CLAUDE_BOX_CREDENTIALS`      | `~/.claude-box/credentials.json`   | The shared login file                                                          |
-| `CLAUDE_BOX_CLAUDE_JSON`      | `~/.claude-box/claude.json`        | The shared onboarding state                                                    |
-| `CLAUDE_BOX_SHARE_SETTINGS`   | `1`                                | `0` skips the settings merge                                                   |
-| `CLAUDE_BOX_SHARE`            | `1`                                | `0` overlays no host config, as `--no-share`                                   |
-| `CLAUDE_BOX_SHARED_MEMORY`    | `1`                                | `0` keeps memory per directory                                                 |
-| `CLAUDE_BOX_MEMORY`           | one store per repository           | The memory store                                                               |
-| `CLAUDE_BOX_SHARE_GLAB`       | `1`                                | `0` keeps the GitLab login per directory                                       |
-| `CLAUDE_BOX_WORKSPACE`        | `0`                                | `1` mounts the project at `/workspace`, as `--workspace`                       |
-| `CLAUDE_BOX_ALLOW_COMMIT`     | `0`                                | `1` allows `git commit`, as `--allow-commit`                                   |
-| `CLAUDE_BOX_NO_GIT_COMMONDIR` | `0`                                | `1` skips the worktree git mount                                               |
-| `CLAUDE_BOX_CONFIG_FILE`      | `~/.config/claude-box/claude-box.conf` | The config file                                                                |
+| Variable                      | Default                                | What it does                                                                 |
+| ----------------------------- | -------------------------------------- | ---------------------------------------------------------------------------- |
+| `CLAUDE_BOX_HOME`             | `~/.claude-box`                        | Where the per-project state lives                                            |
+| `CLAUDE_BOX_BLOCK`            | `git commit,git push`                  | Blocked commands                                                             |
+| `CLAUDE_BOX_BLOCK_PATHS`      | `.m2/repository`                       | Blocked paths                                                                |
+| `CLAUDE_BOX_CONFIG_DIRS`      | `dticket sonarcloud`                   | Directories under `~/.config` to mount                                       |
+| `CLAUDE_BOX_CONTAINER_NAME`   | from the directory name                | Container name                                                               |
+| `CLAUDE_BOX_KEEP`             | `0`                                    | `1` leaves the container up on exit                                          |
+| `CLAUDE_BOX_NOTIFY`           | `speak`                                | `speak` says a line, `ping` plays a sound, and `off` turns notifications off |
+| `CLAUDE_BOX_SOUND`            | `/System/Library/Sounds/Ping.aiff`     | The sound that `ping` plays                                                  |
+| `CLAUDE_BOX_SHARED_AUTH`      | `1`                                    | `0` keeps the login per directory                                            |
+| `CLAUDE_BOX_CREDENTIALS`      | `~/.claude-box/credentials.json`       | The shared login file                                                        |
+| `CLAUDE_BOX_CLAUDE_JSON`      | `~/.claude-box/claude.json`            | The shared onboarding state                                                  |
+| `CLAUDE_BOX_SHARE_SETTINGS`   | `1`                                    | `0` skips the settings merge                                                 |
+| `CLAUDE_BOX_SHARE`            | `1`                                    | `0` overlays no host config, as `--no-share`                                 |
+| `CLAUDE_BOX_SHARED_MEMORY`    | `1`                                    | `0` keeps memory per directory                                               |
+| `CLAUDE_BOX_MEMORY`           | one store per repository               | The memory store                                                             |
+| `CLAUDE_BOX_SHARE_GLAB`       | `1`                                    | `0` keeps the GitLab login per directory                                     |
+| `CLAUDE_BOX_WORKSPACE`        | `0`                                    | `1` mounts the project at `/workspace`, as `--workspace`                     |
+| `CLAUDE_BOX_ALLOW_COMMIT`     | `0`                                    | `1` allows `git commit`, as `--allow-commit`                                 |
+| `CLAUDE_BOX_NO_GIT_COMMONDIR` | `0`                                    | `1` skips the worktree git mount                                             |
+| `CLAUDE_BOX_CONFIG_FILE`      | `~/.config/claude-box/claude-box.conf` | The config file                                                              |
 
 ### Config file
 
@@ -93,20 +99,18 @@ mkdir -p ~/.config/claude-box
 cp claude-box.example.conf ~/.config/claude-box/claude-box.conf
 ```
 
-Each line is `NAME=value`, the same format as a dotenv file. A value may be quoted, a `#` starts a comment, and a leading `~` is the
-home directory. The script reads the file as data and does not run it as a shell script, so `$VAR`
-and command substitution are not expanded. A name that is not a known setting stops the script with
-the file name and line number, because a misspelled guardrail setting would otherwise be ignored
-with no warning.
+Each line is `NAME=value`, the same format as a dotenv file. A value may be quoted, a `#` at the
+start of a line or after a space starts a comment, and a leading `~` is the home directory. The
+script reads the file as data and does not run it as a shell script, so `$VAR` and command
+substitution are not expanded. A name that is not a known setting stops the script with the file
+name and line number, because a misspelled guardrail setting would otherwise be ignored with no
+warning.
 
 A flag wins over an environment variable, and an environment variable wins over the file. For
 example, with `CLAUDE_BOX_NOTIFY=ping` in the file, `CLAUDE_BOX_NOTIFY=speak claude-box` speaks the
-notification for one run, and `--no-notify` turns it off. `CLAUDE_BOX_CONFIG_FILE` names another
-file, which must then be set in the environment.
-
-By default the project is mounted at its **real host path** inside the container (`~/code/my-app` →
-`/Users/you/code/my-app`), so a file path that Testcontainers mounts is the same in the box and on
-the host. See [Testcontainers](#testcontainers). Claude starts in that directory.
+notification for one run, and `--no-notify` turns it off. A `CLAUDE_BOX_NOTIFY` other than `speak`,
+`ping` or `off` stops the script, in the file and in the environment alike. `CLAUDE_BOX_CONFIG_FILE`
+names another file, which must then be set in the environment.
 
 ### First-time setup inside the container
 
@@ -162,7 +166,8 @@ The box stores the options of each Claude run in the directory, in
 `~/.claude-box/projects/<dir>-<hash>/last-args`. With no other options, `--resume` and `--continue`
 use them again, so `claude-box --continue` starts the box as the last run did. Other options given
 on the command line replace them. `--rebuild` is not stored, and a `--shell` run does not change the
-file. Environment variables such as `CLAUDE_BOX_BLOCK` are not stored either.
+file. Settings such as `CLAUDE_BOX_BLOCK` are not stored either, so the environment and the config
+file at the time of the new run apply.
 
 If a box for the directory is still running, for example after `CLAUDE_BOX_KEEP=1` and a closed
 terminal, `--continue` attaches to the Claude process in it, with `docker attach`, instead of
@@ -405,9 +410,9 @@ which is why three things matter.
    `withFileSystemBind`, `withClasspathResourceMapping`), the **host daemon** resolves the source
    path, not the box. The project is mounted at its real host path, so any path under it resolves
    the same on both sides. Under `--workspace` that no longer holds — nothing under `/workspace`
-   exists on the host — so use `withCopyFileToContainer` / `withCopyToContainer`, which copy through
-   the Docker API. Mounts of files _outside_ the project tree still have to exist on the host either
-   way.
+   exists on the host — so use `withCopyFileToContainer` / `withCopyToContainer`, which copy
+   through the Docker API. Mounts of files _outside_ the project tree still have to exist on the
+   host either way.
 3. **Ryuk** cleans up leftover containers over the mounted socket. Set
    `TESTCONTAINERS_RYUK_DISABLED=true` in `docker-compose.yml` only when Ryuk fails.
 
@@ -450,9 +455,9 @@ selected and copied in the host terminal as usual. The start script also sets `c
 
 ## Shared defaults: rules and hooks
 
-`suggestions/` holds a starting set of rules — how to write, and what a commit message may say — and
-the hooks that enforce them. The directory mirrors `~/.claude`, so the files can be copied by hand,
-or installed with:
+`suggestions/` holds a starting set of rules — how to write, and what a commit message may say —
+and the hooks that enforce them. The directory mirrors `~/.claude`, so the files can be copied by
+hand, or installed with:
 
 ```bash
 ./install-defaults.sh              # install into ~/.claude
@@ -501,14 +506,14 @@ What each hook sees and misses, the allowlist, and the settings for the model-ba
 
 ## Files
 
-| File                  | Purpose                                                                          |
-| --------------------- | -------------------------------------------------------------------------------- |
-| `claude-box`          | Start script: build, run, mounts, memory routing, guardrails                     |
+| File                      | Purpose                                                                           |
+| ------------------------- | --------------------------------------------------------------------------------- |
+| `claude-box`              | Start script: build, run, mounts, memory routing, guardrails                      |
 | `claude-box.example.conf` | Every setting with its default, to copy to `~/.config/claude-box/claude-box.conf` |
-| `docker-compose.yml`  | Service, volumes, Testcontainers env                                             |
-| `Dockerfile`          | Image: git, glab, Maven, Java 25, Go, gcc, Node, Claude Code, sigmap, PlatformIO |
-| `box-CLAUDE.md`       | Instructions Claude loads in every box: the host OS and PlatformIO               |
-| `entrypoint.sh`       | Fixes socket permissions, drops root → the `claude` user                         |
-| `git-lock-report`     | Lists git processes that were killed, from the trace2 log                        |
-| `install-defaults.sh` | Installs `suggestions/` into `~/.claude`                                         |
-| `suggestions/`        | Shared rules and hooks, laid out like `~/.claude`                                |
+| `docker-compose.yml`      | Service, volumes, Testcontainers env                                              |
+| `Dockerfile`              | Image: git, glab, Maven, Java 25, Go, gcc, Node, Claude Code, sigmap, PlatformIO  |
+| `box-CLAUDE.md`           | Instructions Claude loads in every box: the host OS and PlatformIO                |
+| `entrypoint.sh`           | Fixes socket permissions, drops root → the `claude` user                          |
+| `git-lock-report`         | Lists git processes that were killed, from the trace2 log                         |
+| `install-defaults.sh`     | Installs `suggestions/` into `~/.claude`                                          |
+| `suggestions/`            | Shared rules and hooks, laid out like `~/.claude`                                 |
