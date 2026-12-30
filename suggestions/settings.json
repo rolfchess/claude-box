@@ -1,5 +1,12 @@
 {
   "permissions": {
+    "allow": [
+      "Bash(glab api:*)",
+      "Bash(glab mr diff:*)",
+      "Bash(glab mr list:*)",
+      "Bash(glab mr view:*)",
+      "Bash(~/.claude/scripts/gitlab-mr/*.py:*)"
+    ],
     "ask": [
       "Bash(git commit:*)",
       "Bash(git push:*)"
@@ -8,7 +15,15 @@
       "Read(.env)",
       "Read(.env.*)",
       "Read(**/secrets/**)",
-      "Read(**/*credentials*.{json,yaml,yml,env,txt,conf,properties})"
+      "Read(**/*credentials*.{json,yaml,yml,env,txt,conf,properties})",
+      "Bash(glab api * --method DELETE*)",
+      "Bash(glab api * --method PATCH*)",
+      "Bash(glab api * --method POST*)",
+      "Bash(glab api * --method PUT*)",
+      "Bash(glab api * -X DELETE*)",
+      "Bash(glab api * -X PATCH*)",
+      "Bash(glab api * -X POST*)",
+      "Bash(glab api * -X PUT*)"
     ]
   },
   "hooks": {

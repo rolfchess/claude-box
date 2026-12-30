@@ -20,7 +20,7 @@ Which command posts a note is decided on the skeleton, so a heredoc that writes
 Commands it checks:
 
     glab api .../draft_notes|notes|discussions   with a heredoc body
-    post-draft.py general|file|reply             with a heredoc body
+    post-draft.py general|file|reply|edit        with a heredoc body
     glab mr note|comment                         with -m or --message
 
 What it cannot see: a body read from a file (`--input body.json`) or held in a
@@ -44,7 +44,7 @@ SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 # .../notes do not match, because neither has a body to check.
 POSTS_NOTE = re.compile(
     r"(?:glab\s+api\s+\S*(?:draft_notes|/notes|discussions)"
-    r"|post-draft\.py\s+(?:general|file|reply)"
+    r"|post-draft\.py\s+(?:general|file|reply|edit)"
     r"|glab\s+mr\s+(?:note|comment))",
     re.IGNORECASE,
 )
@@ -56,7 +56,7 @@ MESSAGE = re.compile(
 
 # The merge request number, so repeated attempts on one note are counted
 # together even after a rewording.
-MR_ID = re.compile(r"merge_requests/(\d+)|(?:general|file|reply)\s+(\d+)|mr\s+(?:note|comment)\s+(\d+)")
+MR_ID = re.compile(r"merge_requests/(\d+)|(?:general|file|reply|edit)\s+(\d+)|mr\s+(?:note|comment)\s+(\d+)")
 
 
 def load_checker():

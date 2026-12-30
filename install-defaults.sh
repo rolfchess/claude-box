@@ -9,7 +9,8 @@
 # What it installs:
 #   rules/*.md                                    -> ~/.claude/rules/
 #   scripts/*/*.py, scripts/*/words.txt           -> ~/.claude/scripts/
-#   settings.json (hooks + deny/ask rules)        -> merged into ~/.claude/settings.json
+#   skills/*/                                     -> ~/.claude/skills/
+#   settings.json (hooks + allow/deny/ask rules)  -> merged into ~/.claude/settings.json
 #
 # The words to avoid are in scripts/writing-style/words.txt, and nowhere else.
 # The hook builds its regexes from that file and names the replacement when it
@@ -35,7 +36,12 @@
 # the host is all that is needed. A project's own .claude/settings.json still
 # wins over these, and the box guardrails are merged last.
 #
-# Your settings.json is merged, never replaced: deny/ask entries are added to
+# The GitLab rule, skill and scripts make Claude use glab and the gitlab-mr
+# scripts and never raw HTTP. Writes to GitLab go through post-draft.py only:
+# the deny rules stop `glab api` calls that change data, and the Bash hook
+# names the script to use instead.
+#
+# Your settings.json is merged, never replaced: allow/deny/ask entries are added to
 # what you already have, and a hook group is added only if its command is not
 # registered yet. A group installed by an earlier run has its matcher brought up
 # to date, so a widened matcher reaches you without a duplicate hook. A group
@@ -66,12 +72,33 @@ RETIRED_SCRIPTS='[
     "git/check-commit-message.py"
 ]'
 
+# Rules an earlier setup kept in ~/.claude/rules that a shipped rule
+# replaces. Each is renamed to <name>.bak-<date>, so Claude no longer loads it
+# and the file is kept.
+RETIRED_RULES="gitlab-mr-review.md"
+
 # --- rules + scripts ------------------------------------------------------
 run mkdir -p "$DEST/rules"
 
 for f in "$SRC"/rules/*.md; do
     say "rules/$(basename "$f")"
     run cp "$f" "$DEST/rules/"
+done
+
+STAMP="$(date +%Y%m%d%H%M%S)"
+for rule in $RETIRED_RULES; do
+    if [ -f "$DEST/rules/$rule" ]; then
+        say "rules/$rule is replaced by a shipped rule, renaming it to $rule.bak-$STAMP"
+        run mv "$DEST/rules/$rule" "$DEST/rules/$rule.bak-$STAMP"
+    fi
+done
+
+for dir in "$SRC"/skills/*/; do
+    [ -d "$dir" ] || continue
+    skill="$(basename "$dir")"
+    say "skills/$skill"
+    run mkdir -p "$DEST/skills/$skill"
+    run cp -R "$dir". "$DEST/skills/$skill/"
 done
 
 for dir in "$SRC"/scripts/*/; do
@@ -135,7 +162,7 @@ else
     fi
 fi
 
-# Add each deny/ask entry that is missing. For every hook event in the suggested
+# Add each allow/deny/ask entry that is missing. For every hook event in the suggested
 # settings, add a group only if none of the groups already registered for that
 # event runs the same command; when one does, refresh its matcher instead so an
 # earlier install picks up a widened one.
@@ -147,6 +174,7 @@ MERGED="$(printf '%s' "$BASE" | jq --slurpfile add "$SRC/settings.json" \
 
     ($add[0]) as $new
     | .permissions = (.permissions // {})
+    | .permissions.allow = ((.permissions.allow // []) + ($new.permissions.allow // []) | unique)
     | .permissions.deny = ((.permissions.deny // []) + ($new.permissions.deny // []) | unique)
     | .permissions.ask  = ((.permissions.ask  // []) + ($new.permissions.ask  // []) | unique)
     | .hooks = (.hooks // {})
@@ -172,7 +200,7 @@ elif [ "$CREATED" = "1" ]; then
     say "settings.json created"
     printf '%s\n' "$MERGED" > "$SETTINGS"
 else
-    BACKUP="$SETTINGS.bak-$(date +%Y%m%d%H%M%S)"
+    BACKUP="$SETTINGS.bak-$STAMP"
     say "settings.json merged (backup: $(basename "$BACKUP"))"
     cp "$SETTINGS" "$BACKUP"
     printf '%s\n' "$MERGED" > "$SETTINGS"

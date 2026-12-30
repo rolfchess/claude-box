@@ -455,8 +455,8 @@ selected and copied in the host terminal as usual. The start script also sets `c
 
 ## Shared defaults: rules and hooks
 
-`suggestions/` holds a starting set of rules — how to write, and what a commit message may say —
-and the hooks that enforce them. The directory mirrors `~/.claude`, so the files can be copied by
+`suggestions/` holds a starting set of rules — how to write, what a commit message may say, and how
+to reach GitLab — and the hooks that enforce them. The directory mirrors `~/.claude`, so the files can be copied by
 hand, or installed with:
 
 ```bash
@@ -465,13 +465,15 @@ hand, or installed with:
 ```
 
 It needs `jq` on the host to merge the settings and `python3` to run the hooks. It merges, never
-replaces: existing `deny`/`ask` entries and hooks are kept, a hook is added only if its command is
+replaces: existing `allow`/`deny`/`ask` entries and hooks are kept, a hook is added only if its command is
 not registered already, and a hook from an earlier install has its matcher brought up to date
 instead of duplicated. A timestamped backup of `settings.json` is written first. Running it twice
-changes nothing the second time, and an edited `allowlist.txt` is left alone.
+changes nothing the second time, and an edited `allowlist.txt` is left alone. An older
+`rules/gitlab-mr-review.md` is renamed to `gitlab-mr-review.md.bak-<date>`, because
+`rules/gitlab.md` replaces it.
 
-Installing on the host is enough for every box: `claude-box` mounts `~/.claude/rules` and
-`~/.claude/scripts` read-only and merges `~/.claude/settings.json`. Every hook is registered as
+Installing on the host is enough for every box: `claude-box` mounts `~/.claude/rules`,
+`~/.claude/skills` and `~/.claude/scripts` read-only and merges `~/.claude/settings.json`. Every hook is registered as
 `$HOME/.claude/scripts/...`, which resolves on the host and inside a box alike, and each does
 nothing when its file is absent, so a box started with `--no-share` has none of these rules and
 hooks.
@@ -480,15 +482,25 @@ hooks.
 | ---------------------------------------- | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `writing-style/check-forbidden-words.py` | before `Write`, `Edit`, `MultiEdit`, `NotebookEdit`                          | The text the call would write. A banned word blocks the write, and Claude rewords before anything reaches disk                                                                                                                                                                                                                                          |
 | `writing-style/scan-changed-files.py`    | after every `Bash` call, and when Claude or a subagent stops                 | The added lines in `git diff`. The write has happened, so it names the file and line and Claude fixes it afterwards                                                                                                                                                                                                                                     |
-| `bash/check-bash-command.py`             | before every `Bash` call                                                     | The command. It runs the two checks below in one process                                                                                                                                                                                                                                                                                                |
+| `bash/check-bash-command.py`             | before every `Bash` call                                                     | The command. It runs the three checks below in one process                                                                                                                                                                                                                                                                                               |
+| `gitlab-mr/check-command.py`             | called by the above                                                          | A GitLab call. Raw HTTP to GitLab, a `glab api` call that changes data and `glab mr note` are blocked, and the message names the `post-draft.py` command to use                                                                                                                                                                                         |
 | `git/commit-message.py`                  | called by the above                                                          | The message in a commit, a pull request or a merge request. A line that credits Claude blocks the call                                                                                                                                                                                                                                                  |
 | `writing-style/review-notes.py`          | called by the above                                                          | The note text inside a `glab` or `post-draft.py` command, before it reaches GitLab                                                                                                                                                                                                                                                                      |
 | `writing-style/inject-rules.py`          | on a user message, after a tool batch, before a file edit, before compaction | Nothing. It prints the rules again at the end of the context, without the word list a hook already enforces, but only when the last print is far back. It refuses an edit when the last print is five or more steps old, and prints on a user message when it is ten or more steps old. The refusal contains the rules, and Claude makes the edit again |
 | `writing-style/check-prose-style.py`     | when the turn ends                                                           | The changed documentation lines and code comments, judged by a small model. Off by default                                                                                                                                                                                                                                                              |
 
 `settings.json` registers the hooks, denies reads of `.env` and secrets, and asks before
-`git commit` and `git push`. `rules/writing-style.md` and `rules/git-commits.md` are the guidance
-itself, loaded as global instructions.
+`git commit` and `git push`. It allows `glab` reads and the `gitlab-mr` scripts, and denies
+`glab api` calls with `POST`, `PUT`, `PATCH` or `DELETE`. `rules/writing-style.md`,
+`rules/git-commits.md` and `rules/gitlab.md` are the guidance itself, loaded as global instructions
+in every session.
+
+Claude reaches GitLab only through `glab` and the scripts in `scripts/gitlab-mr/`. The rule is loaded
+in every session, and the `gitlab-mr-review` skill in `skills/` has the review workflow.
+`post-draft.py` posts, lists, edits and deletes draft notes, which only their author sees until they
+publish them from the GitLab UI. Its `edit` mode sends the draft's position again, because a `PUT`
+with only the text drops the position and the draft no longer shows on its line in the diff.
+`find-line.py`, `diff-refs.py` and `unresolved-threads.py` only read.
 
 The words to avoid are in `scripts/writing-style/words.txt`, and nowhere else. Each line gives the
 word, the regex that matches every form of it, and the plain replacement. The hook builds its

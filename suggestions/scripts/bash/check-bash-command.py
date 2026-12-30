@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """PreToolUse hook: check a Bash command before it runs.
 
-Two checks read the same command, so they share one process:
+Three checks read the same command, so they share one process:
 
+    gitlab-mr/check-command.py     blocks a GitLab call that does not go
+                                   through glab or the gitlab-mr scripts
     git/commit-message.py          blocks a commit or a request body that
                                    credits Claude
     writing-style/review-notes.py  blocks a merge request note that uses a
@@ -31,6 +33,7 @@ SCRIPTS_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # Each check is a module and the function in it that reads (skeleton, bodies).
 CHECKS = (
+    ("gitlab-mr", "check-command.py", "check"),
     ("git", "commit-message.py", "check"),
     ("writing-style", "review-notes.py", "check"),
 )
